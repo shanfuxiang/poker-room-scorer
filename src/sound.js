@@ -792,9 +792,17 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
   else if (total >= 15 || (items.length === 1 && items[0].fromId === potId)) playSfx('coin');
   else playSfx('chip');
 
-  // Easter egg (3+ streak or leader comeback)
+  // Easter egg (3+ streak or leader comeback) — always announce the actual score first, then celebrate!
   if (easterEgg) {
-    const line =
+    let prefix = '';
+    if (items.length === 1 && items[0].fromId !== potId && items[0].toId !== potId) {
+      prefix = `${getSeatName(items[0].fromId)} 给 ${getSeatName(items[0].toId)} ${items[0].amount} 分，`;
+    } else if (items.length === 1 && items[0].fromId === potId) {
+      prefix = `${getSeatName(items[0].toId)} 收走锅底 ${items[0].amount} 分，`;
+    } else if (items.length > 1 && items.every((x) => x.toId === items[0].toId)) {
+      prefix = `${getSeatName(items[0].toId)} 通吃 ${total} 分，`;
+    }
+    const bonus =
       pack.id === 'roast'
         ? easterEgg.roastSpeech || easterEgg.speech
         : pack.id === 'hype'
@@ -802,7 +810,7 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
         : pack.id === 'drama'
         ? easterEgg.dramaSpeech || easterEgg.speech
         : easterEgg.speech;
-    setTimeout(() => speakLine(line), 160);
+    setTimeout(() => speakLine(prefix + bonus), 160);
     return;
   }
 

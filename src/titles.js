@@ -66,18 +66,20 @@ function pickOne(arr) {
 
 /**
  * Detects streak or leader-overtake easter egg announcement on a brand-new transfer.
+ * IMPORTANT: Only triggers streak for a player who actually received points in THIS transfer (txDeltas[s.id] > 0).
  */
-export function detectVoiceEasterEgg(prevLeaderId, seats, metrics) {
+export function detectVoiceEasterEgg(prevLeaderId, seats, metrics, txDeltas = {}) {
   if (!seats.length) return null;
   const sorted = [...seats].sort((a, b) => (metrics[b.id]?.score || 0) - (metrics[a.id]?.score || 0));
   const top = sorted[0];
   const topScore = top ? metrics[top.id]?.score || 0 : 0;
 
-  // Check if any player just hit a 3+ win streak
-  const hot = seats.find((s) => (metrics[s.id]?.streak || 0) >= 3 && (metrics[s.id]?.lastDelta || 0) > 0);
+  // Check if any player who GAINED points in THIS transfer just hit a 3+ win streak
+  const hot = seats.find((s) => (txDeltas[s.id] || 0) > 0 && (metrics[s.id]?.streak || 0) >= 3);
   if (hot) {
     const n = metrics[hot.id].streak;
     return {
+      winnerName: hot.name,
       speech: pickOne([
         `太猛啦！${hot.name} 达成 ${n} 连收，势不可挡！`,
         `手感滚烫！${hot.name} 已经连续收了 ${n} 把，谁能拦得住？`,
@@ -105,6 +107,7 @@ export function detectVoiceEasterEgg(prevLeaderId, seats, metrics) {
   // Check if a new #1 leader overtook the previous leader
   if (top && topScore > 0 && prevLeaderId && top.id !== prevLeaderId) {
     return {
+      winnerName: top.name,
       speech: pickOne([
         `新晋榜首诞生！${top.name} 漂亮反超登顶第一！`,
         `格局变啦！${top.name} 后来居上，拿下全场榜首！`,

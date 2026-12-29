@@ -487,7 +487,7 @@ function connectWs(roomCode) {
           }
           flashDeltas = flashes;
           const nextMetrics = computeMetrics(activeRoom);
-          const easterEgg = detectVoiceEasterEgg(prevLeader, activeRoom.seats || [], nextMetrics);
+          const easterEgg = detectVoiceEasterEgg(prevLeader, activeRoom.seats || [], nextMetrics, flashes);
           announceTransferFx(tx, { getSeatName, potId: POT_ID, easterEgg });
 
           // Find top winner of this transfer for dramatic takeover banners
@@ -513,7 +513,7 @@ function connectWs(roomCode) {
             shootDanmaku('✨', easterEgg.toast, { highlight: true });
             launchFullScreenTakeover('gold_rain', {
               title: easterEgg.toast,
-              subtitle: topWinnerName ? `${topWinnerName} 势不可挡，财神附体！` : '连胜战神降临！'
+              subtitle: (easterEgg.winnerName || topWinnerName) ? `${easterEgg.winnerName || topWinnerName} 势不可挡，财神附体！` : '连胜战神降临！'
             });
           } else if (topWinAmt >= 20 || (isPotSweep && topWinAmt >= 8)) {
             launchFullScreenTakeover('gold_rain', {
