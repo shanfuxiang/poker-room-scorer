@@ -92,6 +92,10 @@ function applyTheme(id) {
   currentTheme = THEMES.some((t) => t.id === id) ? id : 'indigo';
   document.documentElement.setAttribute('data-theme', currentTheme);
   safeSet(THEME_KEY, currentTheme);
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) {
+    meta.setAttribute('content', currentTheme === 'jade' ? '#0c684f' : currentTheme === 'dark' ? '#0b0e15' : '#2c30aa');
+  }
 }
 applyTheme(currentTheme);
 
@@ -2009,8 +2013,11 @@ function renderRoomView(root) {
                     <span class="w-2 h-2 rounded-full shrink-0" style="background: ${balanced ? 'var(--neg-green)' : 'var(--amber)'}"></span>
                     <span class="text-xs font-bold truncate">${balanced ? '牌桌动态 · 左滑看全部流水' : `牌桌动态 · 差额 ${formatSigned(totalSum)}`}</span>
                   </div>
-                  <div class="flex items-center gap-2 shrink-0">
-                    ${canUndoLast ? `<button id="btn-feed-undo" type="button" class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold" style="background: var(--pos-red-soft); color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${lastTx && (lastTx.items || []).length === 1 && lastTx.items[0].fromId !== POT_ID && lastTx.items[0].toId !== POT_ID
+                      ? `<button id="btn-feed-repeat" type="button" title="按上一笔的双方与分数再记一笔" class="btn-press inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-bold" style="background: var(--brand-soft); color: var(--brand)">⚡ 再记</button>`
+                      : ''}
+                    ${canUndoLast ? `<button id="btn-feed-undo" type="button" class="btn-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold" style="background: var(--pos-red-soft); color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
                     <button id="btn-feed-more" type="button" class="text-xs font-bold hover:underline" style="color: var(--brand)">流水 →</button>
                   </div>
                 </div>
@@ -2144,6 +2151,15 @@ function renderRoomView(root) {
   root.querySelectorAll('.btn-rtab').forEach((b) => {
     b.addEventListener('click', () => switchRoomTab(Number(b.dataset.rtab)));
   });
+
+  const feedRepeat = document.getElementById('btn-feed-repeat');
+  if (feedRepeat && lastTx && (lastTx.items || []).length === 1) {
+    feedRepeat.addEventListener('click', () => {
+      const it = lastTx.items[0];
+      playSfx('tap');
+      openSingleGiveSheet(it.fromId, it.toId, it.amount);
+    });
+  }
 
   const feedUndo = document.getElementById('btn-feed-undo');
   if (feedUndo && lastTx) feedUndo.addEventListener('click', () => undoTransfer(lastTx.id));
@@ -3253,11 +3269,11 @@ function openInviteQrSheet() {
 // ============================================================
 // CLEAN, UNCLUTTERED SINGLE GIVE SHEET (WECHAT PAY STYLE)
 // ============================================================
-function openSingleGiveSheet(fromId, toId) {
+function openSingleGiveSheet(fromId, toId, prefillVal = '') {
   let curFrom = fromId;
   let curTo = toId;
   let pickSide = null; // null | 'from' | 'to'
-  let rawVal = '';
+  let rawVal = prefillVal !== '' && Number(prefillVal) > 0 ? String(round2(Number(prefillVal))) : '';
   let selectedTag = '';
   let showTags = false;
   let submitting = false;

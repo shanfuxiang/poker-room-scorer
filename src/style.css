@@ -844,3 +844,18 @@ input[type="number"] { -moz-appearance: textfield; }
   background: color-mix(in srgb, var(--ink) 18%, transparent);
   margin: 0 auto;
 }
+
+/* Mobile WeChat / iOS Touch Ergonomics & Home Indicator Safe Area */
+button,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.dock-footer {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+@media (max-width: 639px) {
+  #sheet-root .sheet-panel {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

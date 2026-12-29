@@ -60,42 +60,52 @@ function loadProfilesFromDisk() {
   }
 }
 
+function persistRoomsNow() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const list = Array.from(rooms.values())
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .slice(0, 200);
+    const tmp = dataFile + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), 'utf8');
+    fs.renameSync(tmp, dataFile);
+  } catch (err) {
+    console.error('Failed to persist rooms.json:', err.message);
+  }
+}
+
+function persistProfilesNow() {
+  if (profileSaveTimer) {
+    clearTimeout(profileSaveTimer);
+    profileSaveTimer = null;
+  }
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const obj = {};
+    const entries = Array.from(profiles.entries())
+      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
+      .slice(0, 2000);
+    for (const [id, p] of entries) obj[id] = p;
+    const tmp = profilesFile + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmp, profilesFile);
+  } catch (err) {
+    console.error('Failed to persist profiles.json:', err.message);
+  }
+}
+
 function scheduleSave() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      const list = Array.from(rooms.values())
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-        .slice(0, 200);
-      const tmp = dataFile + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), 'utf8');
-      fs.renameSync(tmp, dataFile);
-    } catch (err) {
-      console.error('Failed to persist rooms.json:', err.message);
-    }
-  }, 250);
+  saveTimer = setTimeout(persistRoomsNow, 250);
 }
 
 function scheduleSaveProfiles() {
   if (profileSaveTimer) return;
-  profileSaveTimer = setTimeout(() => {
-    profileSaveTimer = null;
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      const obj = {};
-      const entries = Array.from(profiles.entries())
-        .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
-        .slice(0, 2000);
-      for (const [id, p] of entries) obj[id] = p;
-      const tmp = profilesFile + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
-      fs.renameSync(tmp, profilesFile);
-    } catch (err) {
-      console.error('Failed to persist profiles.json:', err.message);
-    }
-  }, 250);
+  profileSaveTimer = setTimeout(persistProfilesNow, 250);
 }
 
 function upsertProfile(id, name, avatar) {
@@ -961,6 +971,30 @@ wss.on('connection', (ws, req) => {
     }
   });
 });
+
+// Periodic hygiene sweep so long-running uptime never leaks cooldown/combo entries
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of interactCombos.entries()) {
+    if (!v || now - (v.ts || 0) > 60000) interactCombos.delete(k);
+  }
+  for (const [k, ts] of takeoverCooldown.entries()) {
+    if (now - (ts || 0) > 60000) takeoverCooldown.delete(k);
+  }
+}, 10 * 60 * 1000).unref();
+
+let shuttingDown = false;
+function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n收到 ${signal}，正在落盘保存最新房态与资料…`);
+  persistRoomsNow();
+  persistProfilesNow();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 server.listen(PORT, HOST, () => {
   const lanIp = getLanIpv4();
