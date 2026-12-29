@@ -1250,13 +1250,6 @@ function ensureOverlayDom() {
     }
     sStartX = 0; sStartY = 0; sMode = null; sMoved = 0;
   }, { passive: true });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      const ov = document.getElementById('overlay');
-      if (ov && !ov.classList.contains('hidden')) closeSheet();
-    }
-  });
 }
 
 function showToast(msg, opts = {}) {
@@ -2049,13 +2042,15 @@ function renderRoomView(root) {
                     `;
 
                     if (isSelf) return cardInner;
+                    const swipeTier = Math.max(0, Math.min(2, Number(safeGet('poker_cn_preset_tier_v1')) || 0));
+                    const swipeAmts = [[1, 5], [5, 10], [10, 20]][swipeTier] || [1, 5];
                     return `
                       <div class="card-swipe-wrap ${isTrayOpen ? 'is-open' : ''}" data-swipe-card-id="${escapeHtml(s.id)}">
                         <div class="card-swipe-tray">
-                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="1"
-                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+1</button>
-                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="5"
-                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+5</button>
+                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="${swipeAmts[0]}"
+                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+${swipeAmts[0]}</button>
+                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="${swipeAmts[1]}"
+                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+${swipeAmts[1]}</button>
                           <button type="button" data-qpoke-id="${escapeHtml(s.id)}" data-qpoke-type="tomato"
                             class="btn-qpoke btn-press w-11 h-11 rounded-xl text-xl flex items-center justify-center border shrink-0"
                             style="background: var(--surface); border-color: var(--border-soft)" title="砸番茄">🍅</button>
@@ -2103,8 +2098,8 @@ function renderRoomView(root) {
                     <span class="text-xs font-bold truncate">${balanced ? '牌桌动态 · 左滑看全部流水' : `牌桌动态 · 差额 ${formatSigned(totalSum)}`}</span>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    ${lastTx && (lastTx.items || []).length === 1 && lastTx.items[0].fromId !== POT_ID && lastTx.items[0].toId !== POT_ID
-                      ? `<button id="btn-feed-repeat" type="button" title="按上一笔的双方与分数再记一笔" class="btn-press inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-bold" style="background: var(--brand-soft); color: var(--brand)">⚡ 再记</button>`
+                    ${lastTx && Array.isArray(lastTx.items) && lastTx.items.length > 0 && lastTx.items.every((it) => (it.fromId === POT_ID || Boolean(getSeat(it.fromId))) && (it.toId === POT_ID || Boolean(getSeat(it.toId))))
+                      ? `<button id="btn-feed-repeat" type="button" title="按上一笔再记一次" class="btn-press inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-bold" style="background: var(--brand-soft); color: var(--brand)">⚡ 再记</button>`
                       : ''}
                     ${canUndoLast ? `<button id="btn-feed-undo" type="button" class="btn-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold" style="background: var(--pos-red-soft); color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
                     <button id="btn-feed-more" type="button" class="text-xs font-bold hover:underline" style="color: var(--brand)">流水 →</button>
@@ -2242,11 +2237,33 @@ function renderRoomView(root) {
   });
 
   const feedRepeat = document.getElementById('btn-feed-repeat');
-  if (feedRepeat && lastTx && (lastTx.items || []).length === 1) {
-    feedRepeat.addEventListener('click', () => {
-      const it = lastTx.items[0];
-      playSfx('tap');
-      openSingleGiveSheet(it.fromId, it.toId, it.amount);
+  if (feedRepeat && lastTx && Array.isArray(lastTx.items) && lastTx.items.length > 0) {
+    let repeatArmTimer = null;
+    feedRepeat.addEventListener('click', async () => {
+      const items = lastTx.items;
+      if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+        playSfx('tap');
+        openSingleGiveSheet(items[0].fromId, items[0].toId, items[0].amount);
+        return;
+      }
+      if (feedRepeat.dataset.armed !== '1') {
+        feedRepeat.dataset.armed = '1';
+        feedRepeat.textContent = '确认再记?';
+        feedRepeat.style.background = 'var(--amber-soft)';
+        feedRepeat.style.color = 'var(--amber)';
+        playSfx('tap');
+        clearTimeout(repeatArmTimer);
+        repeatArmTimer = setTimeout(() => {
+          feedRepeat.dataset.armed = '0';
+          feedRepeat.textContent = '⚡ 再记';
+          feedRepeat.style.background = 'var(--brand-soft)';
+          feedRepeat.style.color = 'var(--brand)';
+        }, 3500);
+        return;
+      }
+      clearTimeout(repeatArmTimer);
+      feedRepeat.dataset.armed = '0';
+      await submitTransfer(items.map((it) => ({ fromId: it.fromId, toId: it.toId, amount: Number(it.amount) })), lastTx.tag || '');
     });
   }
 
@@ -2401,14 +2418,7 @@ function renderRoomView(root) {
   const ilCopy = document.getElementById('btn-il-copy');
   if (ilCopy) ilCopy.addEventListener('click', () => copyText(generatePureScoreReport(), '已复制积分战报'));
 
-  root.querySelectorAll('.mini-chart-hit').forEach((r) => {
-    const pick = () => {
-      const s = Number(r.dataset.step);
-      if (chartInspectStep !== s) { chartInspectStep = s; renderApp(); }
-    };
-    r.addEventListener('click', pick);
-    r.addEventListener('mouseenter', pick);
-  });
+  bindTrendChartInteractions(root);
 
   bindRoomSwipeGestures(root);
 }
@@ -4399,17 +4409,93 @@ function openDetailsSheet(initialTab) {
     const posterBtn = document.getElementById('btn-open-poster-from-details');
     if (posterBtn) posterBtn.addEventListener('click', openPosterPreviewSheet);
 
-    document.querySelectorAll('.mini-chart-hit').forEach((r) => {
-      const pick = () => {
-        const s = Number(r.dataset.step);
-        if (chartInspectStep !== s) { chartInspectStep = s; renderDetails(); }
-      };
-      r.addEventListener('click', pick);
-      r.addEventListener('mouseenter', pick);
-    });
+    bindTrendChartInteractions(document);
   };
 
   renderDetails();
+}
+
+function bindTrendChartInteractions(container) {
+  if (!container) return;
+  container.querySelectorAll('.btn-copy-full-night').forEach((btn) => {
+    btn.addEventListener('click', () => copyText(generateFullNightReport(), '已复制全晚累计总榜'));
+  });
+
+  container.querySelectorAll('.mini-chart-svg').forEach((svg) => {
+    const wrap = svg.closest('.trend-chart-wrap');
+    if (!wrap) return;
+    const seats = getSeats();
+    const series = computeSeries();
+    const n = series.length;
+    if (n <= 1) return;
+
+    const W = 420, H = 216;
+    const pad = { top: 18, right: 16, bottom: 28, left: 40 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+    let minV = 0, maxV = 0;
+    series.forEach((row) => seats.forEach((s) => {
+      const v = row[s.id] || 0;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }));
+    if (minV === maxV) { minV = -10; maxV = 10; }
+    const span = maxV - minV;
+    const yMin = minV - span * 0.16;
+    const yMax = maxV + span * 0.16;
+    const xPos = (idx) => pad.left + (idx / (n - 1)) * plotW;
+    const yPos = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
+
+    const cursorLine = svg.querySelector('.mini-chart-cursor');
+    const stepLabel = wrap.querySelector('.mini-chart-step-label');
+
+    const setStep = (s) => {
+      const clamped = Math.max(0, Math.min(n - 1, s));
+      if (chartInspectStep === clamped) return;
+      chartInspectStep = clamped;
+      const cx = xPos(clamped).toFixed(1);
+      if (cursorLine) {
+        cursorLine.setAttribute('x1', cx);
+        cursorLine.setAttribute('x2', cx);
+      }
+      if (stepLabel) {
+        stepLabel.textContent = clamped === 0 ? '开局起点（左右拖动曲线查看任意局次）' : `第 ${clamped} 笔累计（左右拖动曲线查看任意局次）`;
+      }
+      const row = series[clamped] || {};
+      seats.forEach((seat) => {
+        const val = row[seat.id] || 0;
+        const dot = svg.querySelector(`.mini-chart-dot[data-dot-seat="${CSS.escape(seat.id)}"]`);
+        if (dot) {
+          dot.setAttribute('cx', cx);
+          dot.setAttribute('cy', yPos(val).toFixed(1));
+        }
+        const valEl = wrap.querySelector(`.mini-chart-val[data-readout-seat="${CSS.escape(seat.id)}"]`);
+        if (valEl) valEl.textContent = formatSigned(val);
+      });
+    };
+
+    const pickFromClientX = (clientX) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const svgX = ((clientX - rect.left) / rect.width) * W;
+      const ratio = Math.max(0, Math.min(1, (svgX - pad.left) / Math.max(1, plotW)));
+      setStep(Math.round(ratio * (n - 1)));
+    };
+
+    svg.addEventListener('click', (e) => pickFromClientX(e.clientX));
+    svg.addEventListener('mousemove', (e) => {
+      if (e.buttons === 1 || e.pointerType !== 'touch') pickFromClientX(e.clientX);
+    });
+    svg.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) pickFromClientX(e.touches[0].clientX);
+    }, { passive: true });
+    svg.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) {
+        e.preventDefault();
+        pickFromClientX(e.touches[0].clientX);
+      }
+    }, { passive: false });
+  });
 }
 
 function buildEpochHistoryHtml(seats, curMetrics) {
@@ -4431,9 +4517,10 @@ function buildEpochHistoryHtml(seats, curMetrics) {
   return `
     <div class="space-y-2.5 pt-1">
       <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--amber) 35%, var(--border-soft))">
-        <div class="flex items-center justify-between text-xs">
+        <div class="flex items-center justify-between gap-2 text-xs">
           <span class="font-bold">📚 全晚累计总榜（共 ${activeRoom.epoch || 1} 轮）</span>
-          <span class="text-[11px]" style="color: var(--ink-muted)">含历史清零轮次</span>
+          <button type="button" class="btn-copy-full-night btn-press px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0"
+            style="background: var(--surface); border-color: var(--border-soft); color: var(--brand)">📋 复制总榜</button>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           ${totalStandings.map((st, idx) => `
@@ -4516,7 +4603,7 @@ function buildTrendAndAwardsHtml() {
     const pts = series.map((row, idx) => [xPos(idx), yPos(row[s.id] || 0)]);
     const smoothD = buildSmoothPath(pts);
     lines += `<path d="${smoothD}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" />`;
-    lines += `<circle cx="${pts[step][0].toFixed(1)}" cy="${pts[step][1].toFixed(1)}" r="4.8" fill="${col}" stroke="var(--surface)" stroke-width="2.2" />`;
+    lines += `<circle class="mini-chart-dot" data-dot-seat="${escapeHtml(s.id)}" cx="${pts[step][0].toFixed(1)}" cy="${pts[step][1].toFixed(1)}" r="4.8" fill="${col}" stroke="var(--surface)" stroke-width="2.2" />`;
   });
 
   const xStep = Math.max(1, Math.ceil((n - 1) / 6));
@@ -4536,7 +4623,7 @@ function buildTrendAndAwardsHtml() {
     <span class="inline-flex items-center gap-1 text-xs num">
       <span class="w-2.5 h-2.5 rounded-full" style="background:${CHART_VARS[pi % CHART_VARS.length]}"></span>
       <span style="color: var(--ink-muted)">${escapeHtml(s.name)}</span>
-      <strong>${formatSigned(series[step][s.id] || 0)}</strong>
+      <strong class="mini-chart-val" data-readout-seat="${escapeHtml(s.id)}">${formatSigned(series[step][s.id] || 0)}</strong>
     </span>
   `).join('');
 
@@ -4607,15 +4694,15 @@ function buildTrendAndAwardsHtml() {
     : '';
 
   return `
-    <div class="space-y-3.5">
+    <div class="trend-chart-wrap space-y-3.5">
       <div class="p-3 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-        <div class="text-xs font-bold">${step === 0 ? '开局起点' : `第 ${step} 笔累计（点图查看任意局次）`}</div>
+        <div class="mini-chart-step-label text-xs font-bold">${step === 0 ? '开局起点（左右拖动曲线查看任意局次）' : `第 ${step} 笔累计（左右拖动曲线查看任意局次）`}</div>
         <div class="flex items-center gap-x-3 gap-y-1 flex-wrap">${readout}</div>
       </div>
-      <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block select-none">
+      <svg viewBox="0 0 ${W} ${H}" data-no-swipe class="mini-chart-svg w-full h-auto block select-none touch-none">
         ${grid}
         ${zeroLine}
-        <line x1="${xPos(step)}" y1="${pad.top}" x2="${xPos(step)}" y2="${H - pad.bottom}" stroke="var(--brand)" stroke-opacity="0.45" stroke-dasharray="3 3" />
+        <line class="mini-chart-cursor" x1="${xPos(step)}" y1="${pad.top}" x2="${xPos(step)}" y2="${H - pad.bottom}" stroke="var(--brand)" stroke-opacity="0.45" stroke-dasharray="3 3" />
         ${lines}
         ${xLabels}
         ${hits}
@@ -5111,6 +5198,32 @@ function generatePureScoreReport() {
   sorted.forEach((s, i) => {
     const t = titles[s.id] ? ` [${titles[s.id].text}]` : '';
     lines.push(`第${i + 1}名 ${s.name}${t}：${formatSigned(metrics[s.id]?.score || 0)} 分`);
+  });
+  return lines.join('\n');
+}
+
+function generateFullNightReport() {
+  const seats = getSeats();
+  const curMetrics = computeMetrics();
+  const history = Array.isArray(activeRoom?.epochHistory) ? activeRoom.epochHistory : [];
+  const totalMap = new Map();
+  seats.forEach((s) => totalMap.set(s.id, { name: s.name, score: round2(curMetrics[s.id]?.score || 0) }));
+  history.forEach((ep) => {
+    (ep.standings || []).forEach((st) => {
+      const cur = totalMap.get(st.id) || { name: st.name, score: 0 };
+      cur.score = round2(cur.score + (Number(st.score) || 0));
+      totalMap.set(st.id, cur);
+    });
+  });
+  const totalStandings = [...totalMap.values()].sort((a, b) => b.score - a.score);
+  const lines = [
+    `【${activeRoom.name} 全晚累计总榜】`,
+    `房间号：${activeRoom.roomCode} | 共计 ${activeRoom.epoch || 1} 轮（含已归档 ${history.length} 轮）`,
+    `————————————`
+  ];
+  totalStandings.forEach((st, idx) => {
+    const medal = ['🥇', '🥈', '🥉'][idx] || `第${idx + 1}名`;
+    lines.push(`${medal} ${st.name}：${formatSigned(st.score)} 分`);
   });
   return lines.join('\n');
 }
