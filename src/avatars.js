@@ -171,6 +171,13 @@ export function pickRandomAvatar(excludeId = '') {
   return chosen.id;
 }
 
+export function getAvatarImageSrc(id) {
+  if (isCustomAvatar(id)) return id;
+  const av = AVATARS.find((a) => a.id === id) || AVATARS[0];
+  if (av.imgUrl) return av.imgUrl;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(av.svg)}`;
+}
+
 export function getAvatarSvg(id) {
   if (isCustomAvatar(id)) {
     return `<img src="${escapeAttr(id)}" alt="头像" class="w-full h-full object-cover block" />`;

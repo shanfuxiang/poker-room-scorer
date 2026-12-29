@@ -1363,10 +1363,13 @@ function renderLobbyView(root) {
           </section>
 
           <section class="card-surface rounded-2xl p-4 space-y-2.5">
-            <div class="text-sm font-bold">输入 8 位房号加入</div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-bold">输入房号或粘贴邀请链接加入</span>
+              <span class="text-[11px]" style="color: var(--ink-muted)">自动识别房号</span>
+            </div>
             <div class="flex items-center gap-2">
-              <input id="join-code-inp" type="text" inputmode="numeric" maxlength="10" placeholder="例如 24719250"
-                class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-sm font-bold tracking-wider num border focus:outline-none"
+              <input id="join-code-inp" type="text" placeholder="输入 8 位房号或粘贴微信邀请文案…"
+                class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-sm font-bold tracking-wide num border focus:outline-none"
                 style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
               <button id="btn-join-code" type="button" ${busy ? 'disabled' : ''}
                 class="btn-press btn-soft-brand px-4 py-2.5 rounded-xl text-sm font-bold shrink-0">
@@ -1400,15 +1403,19 @@ function renderLobbyView(root) {
               </div>
               <div class="space-y-2">
                 ${recentRooms.slice(0, 6).map((r) => `
-                  <button type="button" data-reenter="${escapeHtml(r.roomCode)}"
-                    class="btn-reenter btn-press w-full p-3 rounded-xl border text-left flex items-center justify-between gap-2"
+                  <div class="w-full p-2.5 pl-3 rounded-xl border flex items-center justify-between gap-2"
                     style="background: var(--surface-subtle); border-color: var(--border-soft)">
-                    <div class="min-w-0">
-                      <div class="text-sm font-bold truncate">${escapeHtml(r.name)}</div>
-                      <div class="text-xs mt-0.5 num" style="color: var(--ink-muted)">房号 ${escapeHtml(formatCodeSpaced(r.roomCode))} · ${r.seatsCount} 人</div>
-                    </div>
-                    <span class="inline-flex items-center gap-0.5 text-xs font-bold shrink-0" style="color: var(--brand)">进入 ${iconSvg('ChevronRight', 14)}</span>
-                  </button>
+                    <button type="button" data-reenter="${escapeHtml(r.roomCode)}" class="btn-reenter btn-press flex-1 min-w-0 text-left flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="text-sm font-bold truncate">${escapeHtml(r.name)}</div>
+                        <div class="text-xs mt-0.5 num" style="color: var(--ink-muted)">房号 ${escapeHtml(formatCodeSpaced(r.roomCode))} · ${r.seatsCount} 人</div>
+                      </div>
+                      <span class="inline-flex items-center gap-0.5 text-xs font-bold shrink-0" style="color: var(--brand)">进入 ${iconSvg('ChevronRight', 14)}</span>
+                    </button>
+                    <button type="button" data-rm-recent="${escapeHtml(r.roomCode)}" title="移出最近记录"
+                      class="btn-rm-recent btn-press w-7 h-7 rounded-lg flex items-center justify-center shrink-0 opacity-60 hover:opacity-100"
+                      style="color: var(--ink-muted)">${iconSvg('X', 14)}</button>
+                  </div>
                 `).join('')}
               </div>
             </section>
@@ -1468,18 +1475,45 @@ function renderLobbyView(root) {
     document.getElementById('btn-create-room').addEventListener('click', () => {
       createNewRoom(nameInp.value.trim() || '房主', pickedAvatar, lobbySeatCount);
     });
+    const extractRoomCode = (raw) => {
+      const s = String(raw || '').trim();
+      const urlMatch = s.match(/[?&]room=(\d{6,10})/i);
+      if (urlMatch) return urlMatch[1];
+      const numMatch = s.match(/\b(\d{6,10})\b/);
+      if (numMatch) return numMatch[1];
+      return s.replace(/\D/g, '');
+    };
+    const joinInp = document.getElementById('join-code-inp');
+    joinInp.addEventListener('paste', () => {
+      setTimeout(() => {
+        const extracted = extractRoomCode(joinInp.value);
+        if (extracted.length >= 6 && extracted.length <= 10 && joinInp.value.trim() !== extracted) {
+          joinInp.value = extracted;
+          showToast(`已自动识别房号：${extracted}`);
+        }
+      }, 10);
+    });
     const doJoin = () => {
-      const code = (document.getElementById('join-code-inp').value || '').replace(/\D/g, '');
-      if (code.length < 6 || code.length > 10) { showToast('请输入 6–10 位数字房间号'); return; }
+      const code = extractRoomCode(joinInp.value);
+      if (code.length < 6 || code.length > 10) { showToast('请输入 6–10 位数字房间号或粘贴邀请链接'); return; }
       profile.name = nameInp.value.trim();
       profile.avatar = pickedAvatar;
       saveProfile();
       openRoomByCode(code);
     };
     document.getElementById('btn-join-code').addEventListener('click', doJoin);
-    document.getElementById('join-code-inp').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+    joinInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
     root.querySelectorAll('.btn-reenter').forEach((b) => {
       b.addEventListener('click', () => openRoomByCode(b.dataset.reenter));
+    });
+    root.querySelectorAll('.btn-rm-recent').forEach((b) => {
+      b.addEventListener('click', () => {
+        const code = b.dataset.rmRecent;
+        recentRooms = recentRooms.filter((r) => r.roomCode !== code);
+        safeSet(RECENT_KEY, JSON.stringify(recentRooms));
+        playSfx('tap');
+        paint();
+      });
     });
   };
 
@@ -2260,7 +2294,7 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
         ${seats.length >= 2 ? `
           <button type="button" id="btn-center-ovt"
             class="btn-press mt-0.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/16 hover:bg-white/25 text-white border border-white/30 inline-flex items-center gap-1 shadow-xs">
-            <span>⚔️</span><span>1v3快算</span>
+            <span>⚔️</span><span>${seats.length === 4 ? '1v3 / 2v2' : '1v3快算'}</span>
           </button>
         ` : ''}
       </div>
@@ -2953,38 +2987,95 @@ function openPosterPreviewSheet() {
   const seats = getSeats();
   const metrics = computeMetrics();
   const series = computeSeries();
-  const titles = computePlayerTitles(seats, metrics, getTransfers(), series);
-  const dataUrl = generateScorecardPoster({
-    room: activeRoom,
-    seats,
-    metrics,
-    series,
-    titles,
-    themeId: currentTheme
-  });
+  const transfers = getTransfers();
+  const titles = computePlayerTitles(seats, metrics, transfers, series);
+  let posterTheme = currentTheme;
+  let currentDataUrl = '';
 
-  openSheet(
-    '牌局战绩海报',
-    `
-      <div class="space-y-3 text-center">
-        <div class="rounded-2xl overflow-hidden border shadow-md" style="border-color: var(--border-soft)">
-          <img src="${dataUrl}" alt="牌局战绩海报" class="w-full h-auto block" />
+  const buildWeChatScoreText = () => {
+    const sorted = [...seats].sort((a, b) => (metrics[b.id]?.score || 0) - (metrics[a.id]?.score || 0));
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = [
+      `♠ ${activeRoom.name}（第 ${activeRoom.epoch || 1} 轮 · 共 ${transfers.length} 笔）`,
+      '————————————',
+      ...sorted.map((s, i) => {
+        const sc = formatSigned(metrics[s.id]?.score || 0);
+        const tt = titles[s.id] ? `【${titles[s.id].text}】` : '';
+        return `${medals[i] || `${i + 1}.`} ${s.name}${tt}：${sc} 分`;
+      }),
+      '————————————',
+      `房号 ${activeRoom.roomCode} · 牌局记分战报`
+    ];
+    return lines.join('\n');
+  };
+
+  const renderPoster = async () => {
+    openSheet(
+      '牌局战绩海报（含玩家头像）',
+      `
+        <div class="space-y-3 text-center">
+          <div class="grid grid-cols-3 gap-1.5">
+            ${THEMES.map((t) => `
+              <button type="button" data-ptheme="${t.id}" class="btn-ptheme btn-press py-1.5 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 whitespace-nowrap"
+                style="${posterTheme === t.id ? 'border-color: var(--brand); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background: ${t.swatch}"></span>
+                <span>${t.name}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div id="poster-img-wrap" class="rounded-2xl overflow-hidden border shadow-md min-h-[260px] flex items-center justify-center" style="border-color: var(--border-soft); background: var(--surface-subtle)">
+            <div class="text-xs font-semibold py-16" style="color: var(--ink-muted)">正在绘制高清头像战报…</div>
+          </div>
+          <p class="text-xs" style="color: var(--ink-muted)">微信内可<strong>长按上方图片</strong>保存，或直接转发到微信群炫耀！</p>
         </div>
-        <p class="text-xs" style="color: var(--ink-muted)">手机端可<strong>长按上方图片</strong>保存或直接转发到微信群炫耀！</p>
-      </div>
-    `,
-    `<button type="button" id="btn-download-poster" class="btn-press btn-brand w-full py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5">${iconSvg('Download', 14)}<span>保存高清 PNG 海报</span></button>`
-  );
+      `,
+      `
+        <button type="button" id="btn-copy-scoretext" class="btn-press btn-soft-brand px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0">${iconSvg('Copy', 14)}<span>复制文字战报</span></button>
+        <button type="button" id="btn-download-poster" disabled class="btn-press btn-brand flex-1 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5">${iconSvg('Download', 14)}<span>保存高清 PNG</span></button>
+      `
+    );
 
-  document.getElementById('btn-download-poster').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = `${activeRoom.name}_战绩海报.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    showToast('已开始保存战绩海报');
-  });
+    document.querySelectorAll('.btn-ptheme').forEach((b) => {
+      b.addEventListener('click', () => {
+        posterTheme = b.dataset.ptheme;
+        playSfx('tap');
+        renderPoster();
+      });
+    });
+
+    document.getElementById('btn-copy-scoretext').addEventListener('click', () => {
+      copyText(buildWeChatScoreText(), '文字战报已复制，去微信群粘贴吧！');
+    });
+
+    const dlBtn = document.getElementById('btn-download-poster');
+    dlBtn.addEventListener('click', () => {
+      if (!currentDataUrl) return;
+      const a = document.createElement('a');
+      a.href = currentDataUrl;
+      a.download = `${activeRoom.name}_战绩海报.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('已开始保存战绩海报');
+    });
+
+    const myTheme = posterTheme;
+    const dataUrl = await generateScorecardPoster({
+      room: activeRoom,
+      seats,
+      metrics,
+      series,
+      titles,
+      themeId: myTheme
+    });
+    if (myTheme !== posterTheme) return;
+    currentDataUrl = dataUrl;
+    const wrap = document.getElementById('poster-img-wrap');
+    if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="牌局战绩海报" class="w-full h-auto block" />`;
+    if (dlBtn) dlBtn.disabled = false;
+  };
+
+  renderPoster();
 }
 
 // ============================================================
@@ -3979,6 +4070,57 @@ function buildTrendAndAwardsHtml() {
     { icon: 'HeartHandshake', label: '牌桌慈善', name: donor.name, val: `${formatSigned(metrics[donor.id].score)} 分`, color: scoreColor(metrics[donor.id].score) }
   ];
 
+  // Top 3 pairwise net score flows ("牌桌宿敌榜")
+  const pairNet = new Map();
+  getTransfers().forEach((tx) => {
+    (tx.items || []).forEach((it) => {
+      if (it.fromId === POT_ID || it.toId === POT_ID || it.fromId === it.toId) return;
+      const amt = Number(it.amount) || 0;
+      if (amt <= 0) return;
+      const [a, b] = it.fromId < it.toId ? [it.fromId, it.toId] : [it.toId, it.fromId];
+      const key = `${a}__${b}`;
+      const cur = pairNet.get(key) || { a, b, netAtoB: 0 };
+      cur.netAtoB += it.fromId === a ? amt : -amt;
+      pairNet.set(key, cur);
+    });
+  });
+  const topPairs = [...pairNet.values()]
+    .map((p) => {
+      const net = round2(Math.abs(p.netAtoB));
+      if (net <= 0) return null;
+      const giverId = p.netAtoB > 0 ? p.a : p.b;
+      const takerId = p.netAtoB > 0 ? p.b : p.a;
+      return { giver: getSeat(giverId), taker: getSeat(takerId), giverId, takerId, net };
+    })
+    .filter((x) => x && x.giver && x.taker)
+    .sort((x, y) => y.net - x.net)
+    .slice(0, 3);
+
+  const nemesisHtml = topPairs.length
+    ? `
+      <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold">🎯 牌桌宿敌榜（净送分 Top ${topPairs.length}）</span>
+          <span class="text-[11px]" style="color: var(--ink-muted)">纯积分互交统计</span>
+        </div>
+        <div class="space-y-1.5">
+          ${topPairs.map((p) => `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-xs" style="background: var(--surface); border-color: var(--border-soft)">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 rounded-md overflow-hidden shrink-0">${getAvatarSvg(p.giver.avatar)}</span>
+                <strong class="truncate max-w-[74px]">${escapeHtml(p.giver.name)}</strong>
+                <span class="text-[11px] shrink-0" style="color: var(--ink-muted)">净送 →</span>
+                <span class="w-5 h-5 rounded-md overflow-hidden shrink-0">${getAvatarSvg(p.taker.avatar)}</span>
+                <strong class="truncate max-w-[74px]">${escapeHtml(p.taker.name)}</strong>
+              </div>
+              <span class="font-extrabold num shrink-0" style="color: var(--pos-red)">${p.net} 分</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
   return `
     <div class="space-y-3.5">
       <div class="p-3 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
@@ -4007,6 +4149,7 @@ function buildTrendAndAwardsHtml() {
           </div>
         `).join('')}
       </div>
+      ${nemesisHtml}
     </div>
   `;
 }
