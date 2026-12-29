@@ -353,7 +353,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
   if (!existing) {
     const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
     if (room.seats.length >= cap) return res.status(400).json({ error: `该 ${cap} 人桌已坐满，房主可在设置中调整人数` });
-    const defaultAvatars = ['bunny', 'boss', 'shiba', 'cat', 'panda', 'fox', 'spade', 'heart'];
+    const defaultAvatars = ['meme_panda_rich', 'meme_doge_smug', 'meme_cat_shock', 'meme_capybara', 'meme_beaver', 'meme_frog_cool', 'meme_duck_rush', 'meme_koi'];
     const idx = room.seats.length;
     const pName = cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`);
     const pAvatar = cleanStr(req.body?.avatar, 80, defaultAvatars[idx % defaultAvatars.length]);
@@ -384,11 +384,12 @@ app.post('/api/rooms/:code/seats', (req, res) => {
   if (room.seats.length >= cap) return res.status(400).json({ error: `当前 ${cap} 人桌已坐满，请先在设置里扩容人数` });
 
   const seatId = 'seat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  const vDefaults = ['meme_doge_smug', 'meme_cat_polite', 'meme_capybara', 'meme_beaver', 'meme_husky', 'meme_pig_king'];
   room.seats.push({
     id: seatId,
     isVirtual: true,
     name: cleanStr(req.body?.name, 16, `玩家${room.seats.length + 1}`),
-    avatar: cleanStr(req.body?.avatar, 80, 'shiba'),
+    avatar: cleanStr(req.body?.avatar, 80, vDefaults[room.seats.length % vDefaults.length]),
     joinedAt: Date.now()
   });
   room.updatedAt = Date.now();
@@ -632,7 +633,8 @@ app.post('/api/rooms/:code/interact', (req, res) => {
   const takeoverType = cleanStr(req.body?.takeoverType, 32);
   const voiceKey = cleanStr(req.body?.voiceKey, 32);
   const emoji = cleanStr(req.body?.emoji, 8, '💬');
-  const text = cleanStr(req.body?.text, 44);
+  const text = cleanStr(req.body?.text, 64);
+  const sfx = cleanStr(req.body?.sfx, 24);
   const targetId = cleanStr(req.body?.targetId, 64);
   const target = targetId ? room.seats.find((s) => s.id === targetId) : null;
 
@@ -656,6 +658,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
     propType,
     takeoverType,
     voiceKey,
+    sfx,
     combo,
     actorId: actor.id,
     actorName: actor.name,
