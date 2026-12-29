@@ -1017,7 +1017,7 @@ function ensureOverlayDom() {
         <div id="sheet-footer" class="hidden px-4 py-3 border-t flex items-center justify-end gap-2 shrink-0" style="border-color: var(--border-soft); background: var(--surface-subtle)"></div>
       </div>
     </div>
-    <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap" style="background: var(--ink); color: var(--surface)"></div>
+    <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap" style="background: var(--ink); color: var(--surface)"></div>
   `;
   document.body.appendChild(wrap);
   const sheetEl = document.getElementById('sheet');
@@ -1589,131 +1589,80 @@ function renderRoomView(root) {
   const canUndoLast = Boolean(lastTx && (lastTx.createdBy === profile.id || isHost()));
 
   root.innerHTML = `
-    <div class="phone-shell min-h-screen sm:min-h-0 flex flex-col max-w-[460px] mx-auto sm:rounded-[30px] sm:border overflow-hidden" style="border-color: var(--border-soft)">
+    <div class="phone-shell min-h-[100dvh] sm:min-h-0 flex flex-col max-w-[460px] mx-auto sm:rounded-[30px] sm:border overflow-hidden" style="border-color: var(--border-soft)">
 
-      <!-- CURVED HERO HEADER -->
-      <header class="hero-header rounded-b-[26px] px-4 pt-3 pb-10 select-none">
-        <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-[0.06]" aria-hidden="true" viewBox="0 0 460 150" preserveAspectRatio="xMidYMid slice">
-          <text x="26" y="70" font-size="54" fill="currentColor" transform="rotate(-14 26 70)">♠</text>
-          <text x="148" y="132" font-size="44" fill="currentColor" transform="rotate(10 148 132)">♥</text>
-          <text x="310" y="54" font-size="48" fill="currentColor" transform="rotate(16 310 54)">♣</text>
-          <text x="405" y="128" font-size="54" fill="currentColor" transform="rotate(-12 405 128)">♦</text>
+      <!-- SLEEK TOP HEADER (Row 1) -->
+      <header class="hero-header rounded-b-[22px] px-3.5 py-2.5 select-none">
+        <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-[0.06]" aria-hidden="true" viewBox="0 0 460 120" preserveAspectRatio="xMidYMid slice">
+          <text x="26" y="64" font-size="48" fill="currentColor" transform="rotate(-14 26 64)">♠</text>
+          <text x="395" y="96" font-size="48" fill="currentColor" transform="rotate(-12 395 96)">♦</text>
         </svg>
 
         <div class="relative z-10 flex items-center justify-between gap-2">
           <button id="btn-home" type="button" title="返回房间大厅"
-            class="btn-press glass-pill w-9 h-9 rounded-full flex items-center justify-center focus:outline-none" aria-label="房间大厅">
+            class="btn-press glass-pill w-9 h-9 rounded-full flex items-center justify-center shrink-0 focus:outline-none" aria-label="房间大厅">
             ${iconSvg('Home', 16)}
           </button>
 
           <button id="btn-open-qr-top" type="button" title="点击显示房间二维码"
-            class="btn-press flex-1 min-w-0 flex flex-col items-center px-2 py-0.5 rounded-xl hover:bg-black/10">
-            <h1 class="text-[15px] font-extrabold tracking-tight truncate max-w-full">${escapeHtml(activeRoom.name)}</h1>
-            <span class="text-[11px] opacity-85 flex items-center gap-1.5 mt-0.5">
+            class="btn-press flex-1 min-w-0 flex flex-col items-center px-1.5 py-0.5 rounded-xl hover:bg-black/10">
+            <h1 class="text-[15px] font-extrabold tracking-tight truncate max-w-full leading-tight">${escapeHtml(activeRoom.name)}</h1>
+            <span class="text-[11px] opacity-90 flex items-center gap-1 mt-0.5 leading-none">
               <span class="w-1.5 h-1.5 rounded-full inline-block ${wsConnected ? 'pulse-dot' : ''}" style="background: ${wsConnected ? '#4ade80' : '#fbbf24'}"></span>
-              <span>${wsConnected ? `${seats.length}/${activeRoom.maxSeats || 4} 人在座 · 实时联机` : '正在重连…'}</span>
+              <span>${wsConnected ? `${seats.length}/${activeRoom.maxSeats || 4}人` : '重连中'}</span>
+              <span class="opacity-50">·</span>
+              <span class="inline-flex items-center gap-0.5 font-semibold">${iconSvg('QrCode', 10)} 扫码进房</span>
             </span>
           </button>
 
-          <div class="glass-pill flex items-center rounded-full h-9 px-1">
+          <div class="glass-pill flex items-center rounded-full h-9 px-1 shrink-0">
             <button id="btn-theme-cycle" type="button" title="切换皮肤主题"
-              class="btn-press w-8 h-7 rounded-full flex items-center justify-center hover:bg-black/10" aria-label="切换皮肤">
-              ${iconSvg('Palette', 15)}
+              class="btn-press w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/10" aria-label="切换皮肤">
+              ${iconSvg('Palette', 14)}
             </button>
-            <span class="w-px h-3.5 bg-current opacity-25"></span>
-            <button id="btn-room-menu" type="button" title="房间设置"
-              class="btn-press w-8 h-7 rounded-full flex items-center justify-center hover:bg-black/10" aria-label="房间设置">
-              ${iconSvg('SlidersHorizontal', 15)}
+            <span class="w-px h-3.5 bg-current opacity-20"></span>
+            <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${isSoundEnabled()}" title="${isSoundEnabled() ? '点击静音' : '点击开启语音音效'}"
+              class="btn-press w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/10 ${isSoundEnabled() ? '' : 'opacity-50'}" aria-label="声音开关">
+              ${isSoundEnabled() ? iconSvg('Volume2', 14) : iconSvg('VolumeX', 14)}
+            </button>
+            <span class="w-px h-3.5 bg-current opacity-20"></span>
+            <button id="btn-room-menu" type="button" title="房间设置与调座"
+              class="btn-press w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/10" aria-label="房间设置">
+              ${iconSvg('SlidersHorizontal', 14)}
             </button>
           </div>
         </div>
       </header>
 
-      <!-- FLOATING OVERLAP KPI BRIDGE CARD -->
-      <div class="px-3.5 -mt-7 relative z-20">
-        <div class="kpi-bridge rounded-2xl p-1 flex items-stretch">
-          <button id="kpi-rounds" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
-            <div class="text-[11px] flex items-center gap-1" style="color: var(--ink-muted)">
-              ${iconSvg('ListOrdered', 12)}
-              <span>已记笔数</span>
-            </div>
-            <div class="text-sm font-extrabold num mt-0.5 truncate">${transfers.length} 笔</div>
-          </button>
-
-          <span class="w-px my-2 shrink-0" style="background: var(--border-soft)"></span>
-
-          <button id="kpi-leader" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
-            <div class="text-[11px] flex items-center gap-1" style="color: var(--ink-muted)">
-              <span style="color: var(--amber)">${iconSvg('Crown', 12)}</span>
-              <span>当前领跑</span>
-            </div>
-            <div class="text-sm font-extrabold num mt-0.5 truncate">${leaderId ? `${escapeHtml(topSeat.name)} ${formatSigned(topScore)}` : '旗鼓相当'}</div>
-          </button>
-
-          <span class="w-px my-2 shrink-0" style="background: var(--border-soft)"></span>
-
-          <button id="kpi-qr" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
-            <div class="text-[11px] flex items-center gap-1" style="color: var(--brand)">
-              ${iconSvg('QrCode', 12)}
-              <span class="font-semibold">扫码进房</span>
-            </div>
-            <div class="text-sm font-extrabold num mt-0.5 truncate" style="color: var(--brand)">显示二维码</div>
-          </button>
-        </div>
-      </div>
-
-      <!-- COMPACT ACTION & VOICE TOOLBAR -->
-      <div class="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2" data-no-swipe>
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0">
-          <button id="btn-layout-toggle" type="button" title="切换围坐牌桌 / 列表模式"
-            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
-            <span>${layoutMode === 'table' ? '🪑 围坐' : '☰ 列表'}</span>
-          </button>
-          <button id="btn-tools-sheet" type="button"
-            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
-            <span style="color: var(--amber)">${iconSvg('Dices', 13)}</span>
-            <span>玩法盒</span>
-          </button>
-          <button id="btn-voice-pack" type="button" title="切换语音包与音效"
-            class="toolbar-chip-accent btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
-            <span>${getVoicePack().emoji}</span>
-            <span>${escapeHtml(getVoicePack().badge)}语音</span>
-          </button>
-          ${seats.length < (activeRoom.maxSeats || 4) ? `
-            <button id="btn-add-seat" type="button"
-              class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
-              <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
-              <span>加人</span>
-            </button>
-          ` : ''}
-        </div>
-
-        <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${isSoundEnabled()}"
-          class="inline-flex items-center gap-1 text-xs font-medium shrink-0" title="开关音效与语音">
-          <span style="color: var(--ink-muted)">${isSoundEnabled() ? iconSvg('Volume2', 14) : iconSvg('VolumeX', 14)}</span>
-          <span class="switch-track ${isSoundEnabled() ? 'on' : ''}">
-            <span class="switch-thumb"></span>
-          </span>
-        </button>
-      </div>
-
-      <!-- SWIPEABLE 3-TAB BAR (点选或左右滑动切换页面) -->
-      <div class="px-3.5 pt-1 pb-1.5">
-        <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+      <!-- UNIFIED TAB + LAYOUT ROW (Row 2) -->
+      <div class="px-3.5 pt-2 pb-1.5 flex items-center gap-2" data-no-swipe>
+        <div class="flex-1 min-w-0 grid grid-cols-3 gap-0.5 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
           <button type="button" data-rtab="0" class="btn-rtab py-1.5 rounded-xl font-bold transition-all"
-            style="${activeRoomTab === 0 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
+            style="${activeRoomTab === 0 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px -3px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
             ♠ 牌桌
           </button>
           <button type="button" data-rtab="1" class="btn-rtab py-1.5 rounded-xl font-bold transition-all inline-flex items-center justify-center gap-1"
-            style="${activeRoomTab === 1 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
+            style="${activeRoomTab === 1 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px -3px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
             <span>📜 流水</span>
             ${transfers.length > 0 ? `<span class="text-[10px] px-1.5 py-[1px] rounded-full num font-extrabold" style="background: var(--brand-soft); color: var(--brand)">${transfers.length}</span>` : ''}
           </button>
           <button type="button" data-rtab="2" class="btn-rtab py-1.5 rounded-xl font-bold transition-all"
-            style="${activeRoomTab === 2 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
-            📈 走势榜
+            style="${activeRoomTab === 2 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px -3px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
+            📈 走势
           </button>
         </div>
+
+        <button id="btn-layout-toggle" type="button" title="切换围坐牌桌 / 列表模式"
+          class="toolbar-chip btn-press px-2.5 py-2 rounded-2xl text-xs font-bold shrink-0 whitespace-nowrap">
+          ${layoutMode === 'table' ? '🪑 围坐' : '☰ 列表'}
+        </button>
+
+        ${seats.length < (activeRoom.maxSeats || 4) ? `
+          <button id="btn-add-seat" type="button" title="邀请或添加代记位"
+            class="toolbar-chip-accent btn-press w-9 h-9 rounded-2xl flex items-center justify-center shrink-0">
+            ${iconSvg('UserPlus', 15)}
+          </button>
+        ` : ''}
       </div>
 
       <!-- SWIPEABLE 3-PAGE ROOM VIEWPORT -->
@@ -1721,7 +1670,7 @@ function renderRoomView(root) {
         <div id="room-swipe-track" class="swipe-track" style="transform: translate3d(-${activeRoomTab * 33.333333}%, 0, 0);">
 
           <!-- ==================== PANE 0: 牌桌记分 (支持 2-8 人俯视围坐 / 列表) ==================== -->
-          <div class="swipe-pane px-3.5 pb-4 space-y-2.5">
+          <div class="swipe-pane px-3.5 pb-24 space-y-2">
             ${layoutMode === 'table'
               ? buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, potBalance, showPot })
               : `
@@ -1938,12 +1887,12 @@ function renderRoomView(root) {
           </div>
 
           <!-- ==================== PANE 1: 完整给分流水 (右滑返回牌桌) ==================== -->
-          <div class="swipe-pane px-3.5 pb-4 space-y-3">
+          <div class="swipe-pane px-3.5 pb-24 space-y-3">
             ${buildInlineLedgerHtml()}
           </div>
 
           <!-- ==================== PANE 2: 走势曲线与江湖榜 (右滑返回流水) ==================== -->
-          <div class="swipe-pane px-3.5 pb-4 space-y-3">
+          <div class="swipe-pane px-3.5 pb-24 space-y-3">
             <div class="card-surface rounded-2xl p-3.5 space-y-3">
               ${buildTrendAndAwardsHtml()}
             </div>
@@ -1952,24 +1901,36 @@ function renderRoomView(root) {
         </div>
       </div>
 
-      <!-- EXECUTIVE FROSTED STICKY BOTTOM DOCK (黄金拇指区) -->
-      <footer class="dock-footer sticky bottom-0 z-20 px-3.5 py-2.5 flex items-center gap-2">
+      <!-- EXECUTIVE 5-KEY GOLDEN THUMB DOCK (真正固定吸底，微信首屏常驻触手可及) -->
+      <footer class="dock-footer fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-30 px-3 py-2 flex items-center gap-1.5 sm:sticky sm:left-auto sm:translate-x-0">
         <button id="btn-dock-batch" type="button" ${seats.length < 2 ? 'disabled' : ''}
-          class="btn-brand btn-press flex-1 py-2.5 px-3.5 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1.5">
-          ${iconSvg('Swords', 15)}
-          <span>1v3 / 批量记分</span>
+          class="btn-brand btn-press flex-1 h-[44px] px-3 rounded-[14px] text-[13px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap">
+          ${iconSvg('Layers', 15)}
+          <span>批量 / 1v3</span>
+        </button>
+
+        <button id="btn-tools-sheet" type="button" title="抽庄 / 骰子 / 命运转盘"
+          class="dock-icon-btn btn-press shrink-0">
+          <span class="leading-none" style="color: var(--amber)">${iconSvg('Dices', 16)}</span>
+          <span class="text-[10px] font-bold leading-none">玩法</span>
+        </button>
+
+        <button id="btn-voice-pack" type="button" title="切换 5 套特色语音包"
+          class="dock-icon-btn btn-press shrink-0">
+          <span class="text-[15px] leading-none">${getVoicePack().emoji}</span>
+          <span class="text-[10px] font-bold leading-none">语音</span>
         </button>
 
         <button id="btn-dock-takeover" type="button" title="全屏霸屏大招"
-          class="btn-takeover btn-press py-2.5 px-3.5 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1 shrink-0">
-          <span>💥</span>
-          <span>霸屏</span>
+          class="dock-icon-btn dock-icon-btn-hot btn-press shrink-0">
+          <span class="text-[15px] leading-none">💥</span>
+          <span class="text-[10px] font-extrabold leading-none">霸屏</span>
         </button>
 
         <button id="btn-dock-poster" type="button" title="生成战绩海报图"
-          class="btn-press btn-soft-brand py-2.5 px-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-1 shrink-0">
-          ${iconSvg('ImageDown', 15)}
-          <span>战报</span>
+          class="dock-icon-btn btn-press shrink-0">
+          <span class="leading-none" style="color: var(--brand)">${iconSvg('ImageDown', 16)}</span>
+          <span class="text-[10px] font-bold leading-none">战报</span>
         </button>
       </footer>
     </div>
@@ -1977,19 +1938,16 @@ function renderRoomView(root) {
 
   document.getElementById('btn-home').addEventListener('click', leaveToLobby);
   document.getElementById('btn-open-qr-top').addEventListener('click', openInviteQrSheet);
-  document.getElementById('kpi-qr').addEventListener('click', openInviteQrSheet);
   const feedQr = document.getElementById('btn-feed-qr');
   if (feedQr) feedQr.addEventListener('click', openInviteQrSheet);
 
   document.getElementById('btn-theme-cycle').addEventListener('click', cycleTheme);
   document.getElementById('btn-room-menu').addEventListener('click', openRoomSettingsSheet);
-  document.getElementById('kpi-rounds').addEventListener('click', () => switchRoomTab(1));
-  document.getElementById('kpi-leader').addEventListener('click', () => switchRoomTab(2));
   document.getElementById('btn-feed-more').addEventListener('click', () => switchRoomTab(1));
   document.getElementById('btn-dock-poster').addEventListener('click', openPosterPreviewSheet);
   document.getElementById('btn-dock-takeover').addEventListener('click', openTakeoverSheet);
   const dockBatchBtn = document.getElementById('btn-dock-batch');
-  if (dockBatchBtn) dockBatchBtn.addEventListener('click', () => openBatchGiveSheet('ovt'));
+  if (dockBatchBtn) dockBatchBtn.addEventListener('click', () => openBatchGiveSheet('give'));
 
   document.getElementById('btn-layout-toggle').addEventListener('click', () => {
     layoutMode = layoutMode === 'table' ? 'list' : 'table';
@@ -2189,7 +2147,7 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
         <div class="seat-score-pill ${compact ? 'text-[15px]' : 'text-[17px]'} font-black leading-tight mt-1 ${flash ? 'score-bump' : ''}" style="color: ${col}; background: ${scoreBg}">${formatSigned(m.score)}</div>
 
         <button type="button" data-give-to="${escapeHtml(seat.id)}"
-          class="btn-give btn-press btn-brand w-full mt-1.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide">
+          class="btn-give btn-press btn-give-pill w-full mt-1.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide">
           给分
         </button>
       </div>
@@ -2202,40 +2160,40 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
     const isDealer = selfSeat.id === activeRoom.dealerId;
     const isLeader = leaderId === selfSeat.id;
     const col = scoreColor(m.score);
+    const scoreBg =
+      m.score > 0
+        ? (activeRoom.redPositive !== false ? 'var(--pos-red-soft)' : 'var(--neg-green-soft)')
+        : m.score < 0
+        ? (activeRoom.redPositive !== false ? 'var(--neg-green-soft)' : 'var(--pos-red-soft)')
+        : 'var(--surface-subtle)';
     const flash = flashDeltas[selfSeat.id];
     const titleObj = titles[selfSeat.id];
-    let subHtml = `<span class="text-xs" style="color: var(--ink-muted)">${isHost() ? '房主 · ' : ''}点头像换表情包</span>`;
+    let subHtml = `<span class="text-xs" style="color: var(--ink-muted)">${isHost() ? '房主 · ' : ''}点头像换抽象表情包</span>`;
     if (m.streak >= 2) subHtml = `<span class="text-xs font-semibold inline-flex items-center gap-0.5" style="color: var(--amber)">${iconSvg('Flame', 12)} ${m.streak}连收</span>`;
     else if (m.lastDelta !== null) subHtml = `<span class="text-xs num" style="color: var(--ink-muted)">上笔 <strong style="color:${scoreColor(m.lastDelta)}">${formatSigned(m.lastDelta)}</strong></span>`;
 
     return `
-      <div data-card-id="${escapeHtml(selfSeat.id)}" class="seat-node seat-node-self rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 relative">
-        <button type="button" data-seat-profile="${escapeHtml(selfSeat.id)}" class="btn-seat-profile flex items-center gap-2.5 min-w-0 flex-1 text-left focus:outline-none group">
+      <div data-card-id="${escapeHtml(selfSeat.id)}" class="seat-node seat-node-self rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 relative">
+        <button type="button" data-seat-profile="${escapeHtml(selfSeat.id)}" class="btn-seat-profile flex items-center gap-3 min-w-0 flex-1 text-left focus:outline-none group">
           <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: var(--brand)">
             <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(selfSeat.avatar)}</div>
             ${isLeader ? `<span class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 11)}</span>` : ''}
             ${isDealer ? `<span class="absolute -top-2 -right-1.5 w-5 h-5 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
             <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-[10px] leading-tight font-bold whitespace-nowrap shadow-xs" style="background: var(--brand); color: var(--brand-ink)">自己</span>
           </div>
-          <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-sm font-extrabold truncate group-hover:underline">${escapeHtml(selfSeat.name)}</span>
+              <span class="text-[15px] font-extrabold truncate group-hover:underline">${escapeHtml(selfSeat.name)}</span>
               ${renderTitlePill(titleObj)}
             </div>
             <div class="truncate">${subHtml}</div>
           </div>
         </button>
 
-        <div class="text-center relative px-1.5 shrink-0">
-          <div class="text-[26px] font-black num leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+        <div class="text-right relative shrink-0">
+          <div class="seat-score-pill text-[24px] font-black num leading-tight px-3 py-1 ${flash ? 'score-bump' : ''}" style="color: ${col}; background: ${scoreBg}">${formatSigned(m.score)}</div>
           ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
         </div>
-
-        <button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''}
-          class="btn-press btn-brand px-3.5 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1 shrink-0">
-          ${iconSvg('Layers', 13)}
-          <span>批量</span>
-        </button>
       </div>
     `;
   };

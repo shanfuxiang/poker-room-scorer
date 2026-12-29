@@ -750,11 +750,54 @@ input[type="number"] { -moz-appearance: textfield; }
 
 /* Executive Sticky Bottom Dock */
 .dock-footer {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
   border-top: 1px solid var(--border-soft);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 -8px 24px -12px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 -10px 28px -12px rgba(15, 23, 42, 0.14);
+}
+
+.dock-icon-btn {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  color: var(--ink);
+  min-width: 48px;
+  height: 44px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 140ms ease, border-color 140ms ease;
+}
+.dock-icon-btn:hover {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--border-soft));
+}
+
+.dock-icon-btn-hot {
+  background: linear-gradient(155deg, rgba(229, 66, 59, 0.14) 0%, rgba(245, 158, 11, 0.16) 100%);
+  border: 1px solid rgba(234, 88, 12, 0.34);
+  color: var(--pos-red);
+}
+
+/* Tactile Seat Give Pill (Clean Secondary-Primary Balance) */
+.btn-give-pill {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn-give-pill:hover {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+[data-theme="dark"] .btn-give-pill {
+  background: rgba(223, 169, 75, 0.16);
+  color: #f3cf7a;
+  border-color: rgba(223, 169, 75, 0.35);
+  box-shadow: none;
 }
 
 /* Tactile Takeover CTA */
