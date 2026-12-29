@@ -931,7 +931,7 @@ async function openRoomByCode(code) {
   }
 }
 
-async function confirmJoinRoom(code, nickname, avatar) {
+async function confirmJoinRoom(code, nickname, avatar, claimSeatId = '') {
   if (busy) return;
   busy = true;
   renderApp();
@@ -941,13 +941,18 @@ async function confirmJoinRoom(code, nickname, avatar) {
     saveProfile();
     const data = await apiJson(`/api/rooms/${encodeURIComponent(code)}/join`, {
       method: 'POST',
-      body: JSON.stringify({ playerId: profile.id, playerName: profile.name, avatar: profile.avatar })
+      body: JSON.stringify({
+        playerId: profile.id,
+        playerName: profile.name,
+        avatar: profile.avatar,
+        ...(claimSeatId ? { claimSeatId } : {})
+      })
     });
     activeRoom = data.room;
     rememberRoom(activeRoom);
     viewState = 'room';
     connectWs(code);
-    showToast(`已入座 ${activeRoom.name}`);
+    showToast(claimSeatId ? `已接管代记位并入座 ${activeRoom.name}` : `已入座 ${activeRoom.name}`);
   } catch (err) {
     showToast(err.message || '加入房间失败');
   } finally {
@@ -1644,8 +1649,13 @@ function renderLobbyView(root) {
 function renderInviteJoinView(root) {
   let pickedAvatar = profile.avatar;
   let avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'abstract';
+  const virtualSeats = (activeRoom?.seats || []).filter((s) => s.isVirtual);
+  const isFullWithVirtual = (activeRoom?.seats?.length || 0) >= (activeRoom?.maxSeats || 4) && virtualSeats.length > 0;
+  let claimSeatId = isFullWithVirtual ? virtualSeats[0].id : '';
+
   const paint = () => {
     const seatsNow = activeRoom.seats || [];
+    const scoresNow = computeScores(activeRoom);
     root.innerHTML = `
       <div class="phone-shell min-h-screen sm:min-h-[680px] flex flex-col max-w-[460px] mx-auto sm:rounded-[30px] sm:border overflow-hidden" style="border-color: var(--border-soft)">
         <header class="hero-header rounded-b-[28px] px-5 pt-7 pb-10 text-center space-y-1.5">
@@ -1660,11 +1670,39 @@ function renderInviteJoinView(root) {
 
         <main class="flex-1 px-4 -mt-5 pb-6 flex flex-col justify-start relative z-10">
           <section class="kpi-bridge rounded-2xl p-5 space-y-4">
-            <div class="flex items-center justify-center -space-x-2">
-              ${seatsNow.slice(0, 6).map((s) => `
-                <div class="w-12 h-12 rounded-2xl overflow-hidden border-2 shadow-sm" style="border-color: var(--surface)" title="${escapeHtml(s.name)}">${getAvatarSvg(s.avatar)}</div>
-              `).join('')}
+            <div class="text-center space-y-1.5">
+              <div class="flex items-center justify-center -space-x-2">
+                ${seatsNow.slice(0, 6).map((s) => `
+                  <div class="w-12 h-12 rounded-2xl overflow-hidden border-2 shadow-sm" style="border-color: var(--surface)" title="${escapeHtml(s.name)}">${getAvatarSvg(s.avatar)}</div>
+                `).join('')}
+              </div>
+              <div class="text-xs truncate px-2" style="color: var(--ink-muted)">
+                已在座：${seatsNow.map((s) => escapeHtml(s.name)).join('、') || '等你开局'}
+              </div>
             </div>
+
+            ${virtualSeats.length > 0 ? `
+              <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--amber) 38%, var(--border-soft))">
+                <div class="text-xs font-bold flex items-center justify-between gap-2">
+                  <span>🪑 认领线下代记位（直接继承积分）</span>
+                  ${!isFullWithVirtual ? `<button type="button" data-claim-id="" class="btn-claim-seat text-[11px] font-semibold ${!claimSeatId ? 'underline' : 'opacity-65'}" style="color: var(--brand)">开新座位</button>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${virtualSeats.map((vs) => {
+                    const active = claimSeatId === vs.id;
+                    const sc = scoresNow[vs.id] || 0;
+                    return `
+                      <button type="button" data-claim-id="${escapeHtml(vs.id)}" class="btn-claim-seat btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold"
+                        style="${active ? 'border-color: var(--amber); background: var(--amber-soft); color: var(--amber)' : 'border-color: var(--border-soft); background: var(--surface); color: var(--ink)'}">
+                        <span class="w-5 h-5 rounded-md overflow-hidden shrink-0">${getAvatarSvg(vs.avatar)}</span>
+                        <span>${escapeHtml(vs.name)}</span>
+                        <span class="num text-[11px] opacity-80">${formatSigned(sc)}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
 
             <div class="flex items-center gap-3">
               <button id="btn-invite-upload-av" type="button" title="从相册上传头像"
@@ -1684,7 +1722,7 @@ function renderInviteJoinView(root) {
 
             <button id="btn-confirm-join" type="button" ${busy ? 'disabled' : ''}
               class="btn-press btn-brand w-full py-3 rounded-xl text-sm font-bold">
-              ${busy ? '正在入座…' : '立即入座'}
+              ${busy ? '正在入座…' : claimSeatId ? `认领「${escapeHtml(virtualSeats.find((v) => v.id === claimSeatId)?.name || '代记位')}」并入座` : '立即入座'}
             </button>
             <button id="btn-cancel-join" type="button" class="w-full text-center text-xs font-medium hover:underline" style="color: var(--ink-muted)">
               返回大厅
@@ -1695,6 +1733,14 @@ function renderInviteJoinView(root) {
     `;
 
     const nameInp = document.getElementById('invite-name-inp');
+    root.querySelectorAll('.btn-claim-seat').forEach((b) => {
+      b.addEventListener('click', () => {
+        profile.name = nameInp.value.trim();
+        claimSeatId = b.dataset.claimId || '';
+        playSfx('tap');
+        paint();
+      });
+    });
     const doUploadInvite = () => {
       profile.name = nameInp.value.trim();
       triggerAvatarFilePicker((url) => {
@@ -1725,7 +1771,7 @@ function renderInviteJoinView(root) {
       },
       onUpload: doUploadInvite
     });
-    const submitJoin = () => confirmJoinRoom(activeRoom.roomCode, nameInp.value.trim(), pickedAvatar);
+    const submitJoin = () => confirmJoinRoom(activeRoom.roomCode, nameInp.value.trim(), pickedAvatar, claimSeatId);
     document.getElementById('btn-confirm-join').addEventListener('click', submitJoin);
     nameInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitJoin(); });
     document.getElementById('btn-cancel-join').addEventListener('click', leaveToLobby);
@@ -2170,9 +2216,17 @@ function renderRoomView(root) {
   document.getElementById('btn-voice-pack').addEventListener('click', () => openVoiceAndInteractSheet('voice'));
   document.getElementById('btn-open-danmaku').addEventListener('click', () => openVoiceAndInteractSheet('taunt'));
 
+  const hintMutedOnce = () => {
+    if (!isSoundEnabled() && !window.__pokerMuteHinted) {
+      window.__pokerMuteHinted = true;
+      showToast('弹幕已发！点顶部 🔇 可开启语音播报');
+    }
+  };
+
   const quickWildBtn = document.getElementById('btn-quick-wild');
   if (quickWildBtn) {
     quickWildBtn.addEventListener('click', () => {
+      hintMutedOnce();
       const w = pickRandomWildLine();
       sendInteract({ kind: 'taunt', voiceKey: 'wild', sfx: w.sfx, emoji: w.emoji, text: w.text });
     });
@@ -2180,6 +2234,7 @@ function renderRoomView(root) {
 
   root.querySelectorAll('.btn-quick-taunt').forEach((btn) => {
     btn.addEventListener('click', () => {
+      hintMutedOnce();
       const t = VOICE_TAUNTS.find((x) => x.key === btn.dataset.quickTaunt);
       if (!t) return;
       const packId = getVoicePackId();
@@ -2726,43 +2781,75 @@ function bindRoomSwipeGestures(root) {
 // NEW SHEET: 全屏霸屏动效发射台 (6 CINEMA TAKEOVER EFFECTS)
 // ============================================================
 function openTakeoverSheet() {
-  openSheet(
-    '💥 全屏霸屏动效（全桌同步）',
-    `
-      <div class="space-y-3">
-        <p class="text-xs" style="color: var(--ink-muted)">点任意特效，全桌所有人的手机屏幕将<strong>立刻同步炸出 3 秒全屏霸屏动画 + 电影音效 + 特色语音</strong>！（注：记「炸弹」「春天」或单局赢 ≥20 分也会自动触发霸屏）</p>
-        <div class="grid grid-cols-2 gap-2.5">
-          ${TAKEOVER_EFFECTS.map((fx) => `
-            <button type="button" data-fire-takeover="${fx.id}"
-              class="btn-fire-takeover btn-press p-3.5 rounded-2xl border-2 text-left space-y-1.5 relative overflow-hidden"
-              style="background: var(--surface-subtle); border-color: color-mix(in srgb, ${fx.accent} 42%, var(--border-soft))">
-              <div class="flex items-center justify-between">
-                <span class="text-3xl leading-none">${fx.emoji}</span>
-                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white" style="background: ${fx.accent}">霸屏</span>
-              </div>
-              <div class="text-sm font-extrabold">${escapeHtml(fx.name)}</div>
-              <div class="text-[11px] leading-snug" style="color: var(--ink-muted)">${escapeHtml(fx.desc)}</div>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-    `,
-    ''
-  );
+  const others = getSeats().filter((s) => s.id !== profile.id);
+  let targetId = '';
 
-  document.querySelectorAll('.btn-fire-takeover').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const fx = TAKEOVER_EFFECTS.find((x) => x.id === btn.dataset.fireTakeover);
-      if (!fx) return;
-      closeSheet();
-      await sendInteract({
-        kind: 'takeover',
-        takeoverType: fx.id,
-        emoji: fx.emoji,
-        text: fx.name
+  const render = () => {
+    openSheet(
+      '💥 全屏霸屏动效（全桌同步）',
+      `
+        <div class="space-y-3">
+          ${others.length ? `
+            <div class="space-y-1.5">
+              <div class="text-xs font-semibold" style="color: var(--ink-muted)">释放对象（可锁定某位牌友精准打击）</div>
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                <button type="button" data-tk-target="" class="btn-tk-target btn-press shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border"
+                  style="${!targetId ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">全桌广播</button>
+                ${others.map((s) => `
+                  <button type="button" data-tk-target="${escapeHtml(s.id)}" class="btn-tk-target btn-press shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border"
+                    style="${targetId === s.id ? 'border-color: var(--pos-red); background: var(--pos-red-soft); color: var(--pos-red)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)'}">
+                    <span class="w-4 h-4 rounded-full overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</span>
+                    <span>${escapeHtml(s.name)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <p class="text-xs" style="color: var(--ink-muted)">点任意特效，全桌手机将<strong>同步炸出 3 秒全屏动画 + 电影音效 + 特色语音</strong>！（记「炸弹」「春天」「2v2双下」也会自动触发）</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            ${TAKEOVER_EFFECTS.map((fx) => `
+              <button type="button" data-fire-takeover="${fx.id}"
+                class="btn-fire-takeover btn-press p-3.5 rounded-2xl border-2 text-left space-y-1.5 relative overflow-hidden"
+                style="background: var(--surface-subtle); border-color: color-mix(in srgb, ${fx.accent} 42%, var(--border-soft))">
+                <div class="flex items-center justify-between">
+                  <span class="text-3xl leading-none">${fx.emoji}</span>
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white" style="background: ${fx.accent}">霸屏</span>
+                </div>
+                <div class="text-sm font-extrabold">${escapeHtml(fx.name)}</div>
+                <div class="text-[11px] leading-snug" style="color: var(--ink-muted)">${escapeHtml(fx.desc)}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `,
+      ''
+    );
+
+    document.querySelectorAll('.btn-tk-target').forEach((b) => {
+      b.addEventListener('click', () => {
+        targetId = b.dataset.tkTarget || '';
+        playSfx('tap');
+        render();
       });
     });
-  });
+
+    document.querySelectorAll('.btn-fire-takeover').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fx = TAKEOVER_EFFECTS.find((x) => x.id === btn.dataset.fireTakeover);
+        if (!fx) return;
+        closeSheet();
+        await sendInteract({
+          kind: 'takeover',
+          takeoverType: fx.id,
+          emoji: fx.emoji,
+          text: fx.name,
+          ...(targetId ? { targetId } : {})
+        });
+      });
+    });
+  };
+
+  render();
 }
 
 // ============================================================
@@ -3278,7 +3365,12 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
   let showTags = false;
   let submitting = false;
   const savedLast = getSavedLastAmt();
-  const presets = [1, 2, 5, 10];
+  const PRESET_TIERS = [
+    { label: '小分', vals: [1, 2, 5, 10] },
+    { label: '中分', vals: [5, 10, 20, 50] },
+    { label: '大分', vals: [10, 20, 50, 100] }
+  ];
+  let tierIdx = Math.max(0, Math.min(2, Number(safeGet('poker_cn_preset_tier_v1')) || 0));
   const tapHaptic = () => { try { navigator.vibrate?.(8); } catch (_) {} };
 
   const renderBody = () => {
@@ -3290,6 +3382,8 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
     const fromCur = round2(scores[curFrom] || 0);
     const toCur = round2(scores[curTo] || 0);
     const numVal = round2(Number(rawVal) || 0);
+    const curTier = PRESET_TIERS[tierIdx] || PRESET_TIERS[0];
+    const presets = curTier.vals;
     const showLastChip = savedLast > 0 && !presets.includes(savedLast);
     const isSelfGiving = curFrom === profile.id;
     const isSelfReceiving = curTo === profile.id;
@@ -3368,7 +3462,7 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
               </span>
               <span class="text-sm font-bold" style="color: var(--ink-muted)">分</span>
             </div>
-            <div class="mt-2 flex items-center justify-center gap-2 flex-wrap">
+            <div class="mt-2 flex items-center justify-center gap-1.5 flex-wrap">
               ${showLastChip ? `
                 <button type="button" id="btn-use-last-amt"
                   class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
@@ -3376,6 +3470,11 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
                   <span>⚡ 上次 ${savedLast} 分</span>
                 </button>
               ` : ''}
+              <button type="button" id="btn-cycle-tier" title="切换小分 / 中分 / 大分快捷筹码"
+                class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
+                style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)">
+                <span>筹码：${curTier.label} ↻</span>
+              </button>
               <button type="button" id="btn-toggle-gtags"
                 class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors"
                 style="${selectedTag ? 'background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">
@@ -3450,6 +3549,14 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
       if (fromBalEl) fromBalEl.innerHTML = `${formatSigned(fromCur)}${v > 0 ? ` → <strong style="color:${scoreColor(fromCur - v)}">${formatSigned(fromCur - v)}</strong>` : ''}`;
       if (toBalEl) toBalEl.innerHTML = `${formatSigned(toCur)}${v > 0 ? ` → <strong style="color:${scoreColor(toCur + v)}">${formatSigned(toCur + v)}</strong>` : ''}`;
     };
+
+    document.getElementById('btn-cycle-tier').addEventListener('click', () => {
+      tierIdx = (tierIdx + 1) % PRESET_TIERS.length;
+      safeSet('poker_cn_preset_tier_v1', String(tierIdx));
+      tapHaptic();
+      playSfx('tap');
+      renderBody();
+    });
 
     document.getElementById('btn-pick-from').addEventListener('click', () => {
       pickSide = pickSide === 'from' ? null : 'from';

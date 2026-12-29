@@ -406,22 +406,46 @@ app.post('/api/rooms/:code/join', (req, res) => {
 
   const existing = room.seats.find((s) => s.id === playerId);
   if (!existing) {
-    const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
-    if (room.seats.length >= cap) return res.status(400).json({ error: `该 ${cap} 人桌已坐满，房主可在设置中调整人数` });
-    const defaultAvatars = ['meme_panda_rich', 'meme_doge_smug', 'meme_cat_shock', 'meme_capybara', 'meme_beaver', 'meme_frog_cool', 'meme_duck_rush', 'meme_koi'];
-    const idx = room.seats.length;
-    const pName = cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`);
-    const pAvatar = cleanStr(req.body?.avatar, 80, defaultAvatars[idx % defaultAvatars.length]);
-    upsertProfile(playerId, pName, pAvatar);
-    room.seats.push({
-      id: playerId,
-      isVirtual: false,
-      name: pName,
-      avatar: pAvatar,
-      joinedAt: Date.now()
-    });
-    room.updatedAt = Date.now();
-    scheduleSave();
+    const claimSeatId = cleanStr(req.body?.claimSeatId, 64);
+    const vSeat = claimSeatId ? room.seats.find((s) => s.id === claimSeatId && s.isVirtual) : null;
+    if (vSeat) {
+      const pName = cleanStr(req.body?.playerName, 16, vSeat.name);
+      const pAvatar = cleanStr(req.body?.avatar, 80, vSeat.avatar);
+      upsertProfile(playerId, pName, pAvatar);
+      const oldId = vSeat.id;
+      vSeat.id = playerId;
+      vSeat.isVirtual = false;
+      vSeat.name = pName;
+      vSeat.avatar = pAvatar;
+      vSeat.joinedAt = Date.now();
+      if (room.dealerId === oldId) room.dealerId = playerId;
+      for (const tx of room.transfers || []) {
+        if (tx.createdBy === oldId) tx.createdBy = playerId;
+        for (const it of tx.items || []) {
+          if (it.fromId === oldId) it.fromId = playerId;
+          if (it.toId === oldId) it.toId = playerId;
+        }
+      }
+      room.updatedAt = Date.now();
+      scheduleSave();
+    } else {
+      const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
+      if (room.seats.length >= cap) return res.status(400).json({ error: `该 ${cap} 人桌已坐满，房主可在设置中调整人数` });
+      const defaultAvatars = ['meme_panda_rich', 'meme_doge_smug', 'meme_cat_shock', 'meme_capybara', 'meme_beaver', 'meme_frog_cool', 'meme_duck_rush', 'meme_koi'];
+      const idx = room.seats.length;
+      const pName = cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`);
+      const pAvatar = cleanStr(req.body?.avatar, 80, defaultAvatars[idx % defaultAvatars.length]);
+      upsertProfile(playerId, pName, pAvatar);
+      room.seats.push({
+        id: playerId,
+        isVirtual: false,
+        name: pName,
+        avatar: pAvatar,
+        joinedAt: Date.now()
+      });
+      room.updatedAt = Date.now();
+      scheduleSave();
+    }
   }
 
   const snapshot = buildPublicRoomSnapshot(room);
