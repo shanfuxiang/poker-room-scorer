@@ -1974,10 +1974,10 @@ function renderRoomView(root) {
                         </div>
                       </div>
                       <div class="flex items-center gap-1.5 flex-wrap">
-                        ${[1, 2, 5].map((a) => `
+                        ${([[1, 2, 5], [2, 5, 10], [5, 10, 20]][Math.max(0, Math.min(2, Number(safeGet('poker_cn_preset_tier_v1')) || 0))] || [1, 2, 5]).map((a) => `
                           <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-1.5 rounded-lg text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">全员+${a}</button>
                         `).join('')}
-                        <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''} class="btn-press btn-brand px-2.5 py-1.5 rounded-lg text-xs font-bold">收锅底</button>
+                        <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''} class="btn-press btn-brand px-2.5 py-1.5 rounded-lg text-xs font-bold">收/分锅底</button>
                       </div>
                     </div>
                   </div>
@@ -2154,6 +2154,10 @@ function renderRoomView(root) {
                             lineHtml = `<span>下锅底 → <strong>🪙 公池锅底</strong> <strong class="num" style="color:var(--amber)">+${tot}分</strong></span>`;
                           } else if (items.length === 1 && items[0].fromId === POT_ID) {
                             lineHtml = `<strong>${escapeHtml(getSeatName(items[0].toId))}</strong> <span style="color: var(--ink-muted)">收走锅底</span> <strong class="num" style="color:${scoreColor(items[0].amount)}">+${items[0].amount}分</strong>`;
+                          } else if (items.length > 1 && items.every((x) => x.fromId === POT_ID)) {
+                            const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
+                            const names = items.map((x) => escapeHtml(getSeatName(x.toId))).join(' &amp; ');
+                            lineHtml = `<strong>${names}</strong> <span style="color: var(--ink-muted)">平分锅底</span> <strong class="num" style="color:${scoreColor(tot)}">共 ${tot}分</strong>`;
                           } else if (items.length === 1) {
                             const it = items[0];
                             lineHtml = `<strong>${escapeHtml(getSeatName(it.fromId))}</strong> <span style="color: var(--ink-muted)">给</span> <strong>${escapeHtml(getSeatName(it.toId))}</strong> <strong class="num" style="color:${scoreColor(it.amount)}">${it.amount}分</strong>`;
@@ -2586,13 +2590,13 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
         </div>
         <div class="text-xl font-black num leading-none text-white drop-shadow-xs">${potBalance} 分</div>
         <div class="flex items-center justify-center gap-1 flex-wrap pt-0.5">
-          ${[1, 2, 5].map((a) => `
-            <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25">+${a}</button>
+          ${([[1, 2, 5], [2, 5, 10], [5, 10, 20]][Math.max(0, Math.min(2, Number(safeGet('poker_cn_preset_tier_v1')) || 0))] || [1, 2, 5]).map((a) => `
+            <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25">全+${a}</button>
           `).join('')}
         </div>
         <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''}
           class="btn-press px-3.5 py-1 rounded-full text-[11px] font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 disabled:opacity-40 shadow-sm">
-          收锅底
+          收/分锅底
         </button>
       </div>
     `
@@ -3373,36 +3377,78 @@ function openPotSweepSheet() {
   const potBalance = round2(activeRoom?.potBalance || 0);
   if (potBalance <= 0) { showToast('当前锅底为 0'); return; }
   const seats = getSeats();
-  let pickedId = profile.id;
+  const pickedIds = new Set(seats.some((s) => s.id === profile.id) ? [profile.id] : seats[0] ? [seats[0].id] : []);
+
+  const computeShares = () => {
+    const winners = seats.filter((s) => pickedIds.has(s.id));
+    const n = winners.length;
+    if (!n) return new Map();
+    const base = Math.floor((potBalance / n) * 100) / 100;
+    const rem = round2(potBalance - base * n);
+    const map = new Map();
+    winners.forEach((w, idx) => {
+      map.set(w.id, round2(base + (idx === 0 ? rem : 0)));
+    });
+    return map;
+  };
 
   const render = () => {
+    const shares = computeShares();
+    const winCount = shares.size;
+    const isSplit = winCount > 1;
+    const perPreview = winCount > 0 ? round2(potBalance / winCount) : 0;
+
     openSheet(
-      `收走锅底（共 ${potBalance} 分）`,
+      `收走 / 平分锅底（共 ${potBalance} 分）`,
       `
         <div class="space-y-3">
-          <p class="text-xs" style="color: var(--ink-muted)">选择本手赢家，将公池内的 <strong>${potBalance} 分</strong> 全部收走：</p>
+          <p class="text-xs" style="color: var(--ink-muted)">单选 1 人独吞，或<strong>多选平局赢家自动平分</strong>公池的 <strong>${potBalance} 分</strong>：</p>
           <div class="grid grid-cols-2 gap-2">
-            ${seats.map((s) => `
-              <button type="button" data-sweep-id="${escapeHtml(s.id)}" class="btn-sweep-pick btn-press p-2.5 rounded-2xl border-2 flex items-center gap-2 text-left"
-                style="${pickedId === s.id ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: var(--border-soft); background: var(--surface-subtle)'}">
-                <div class="w-9 h-9 rounded-xl overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</div>
-                <span class="text-xs font-bold truncate">${escapeHtml(s.name)}</span>
-              </button>
-            `).join('')}
+            ${seats.map((s) => {
+              const sel = pickedIds.has(s.id);
+              const share = shares.get(s.id) || 0;
+              return `
+                <button type="button" data-sweep-id="${escapeHtml(s.id)}" class="btn-sweep-pick btn-press p-2.5 rounded-2xl border-2 flex items-center justify-between gap-2 text-left"
+                  style="${sel ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: var(--border-soft); background: var(--surface-subtle)'}">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <div class="w-9 h-9 rounded-xl overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</div>
+                    <span class="text-xs font-bold truncate">${escapeHtml(s.name)}</span>
+                  </div>
+                  ${sel ? `<span class="text-xs font-extrabold num shrink-0" style="color: var(--pos-red)">+${share}</span>` : ''}
+                </button>
+              `;
+            }).join('')}
           </div>
         </div>
       `,
       `
         <button type="button" id="btn-sweep-cancel" class="px-3.5 py-2 rounded-xl text-xs border" style="border-color: var(--border-soft); background: var(--surface)">取消</button>
-        <button type="button" id="btn-sweep-ok" class="btn-press btn-brand px-5 py-2 rounded-xl text-xs font-bold">确认收走 ${potBalance} 分</button>
+        <button type="button" id="btn-sweep-ok" ${winCount === 0 ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2 rounded-xl text-xs font-bold">
+          ${isSplit ? `确认 ${winCount} 人平分（约 +${perPreview}）` : `确认收走 ${potBalance} 分`}
+        </button>
       `
     );
     document.querySelectorAll('.btn-sweep-pick').forEach((b) => {
-      b.addEventListener('click', () => { pickedId = b.dataset.sweepId; playChime('tap'); render(); });
+      b.addEventListener('click', () => {
+        const sid = b.dataset.sweepId;
+        if (pickedIds.has(sid)) {
+          if (pickedIds.size > 1) pickedIds.delete(sid);
+        } else {
+          pickedIds.add(sid);
+        }
+        playChime('tap');
+        render();
+      });
     });
     document.getElementById('btn-sweep-cancel').addEventListener('click', closeSheet);
     document.getElementById('btn-sweep-ok').addEventListener('click', async () => {
-      const ok = await submitTransfer([{ fromId: POT_ID, toId: pickedId, amount: potBalance }], '收锅底');
+      const finalShares = computeShares();
+      const items = [];
+      finalShares.forEach((amt, sid) => {
+        if (amt > 0) items.push({ fromId: POT_ID, toId: sid, amount: amt });
+      });
+      if (!items.length) return;
+      const ok = await submitTransfer(items, items.length > 1 ? '平分锅底' : '收锅底');
       if (ok) closeSheet();
     });
   };

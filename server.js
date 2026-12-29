@@ -278,6 +278,11 @@ function broadcastToRoom(roomCode, payload) {
 // ============================================================
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  next();
+});
 app.use(express.json({ limit: '300kb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -342,18 +347,24 @@ app.put('/api/profiles/:playerId', (req, res) => {
   res.json({ profile: saved });
 });
 
+const qrSvgCache = new Map();
 app.get('/api/qr', async (req, res) => {
   const text = String(req.query.text || '').trim();
   if (!text || text.length > 500) return res.status(400).json({ error: 'invalid_text' });
   try {
-    const svg = await QRCode.toString(text, {
-      type: 'svg',
-      margin: 1,
-      width: 220,
-      color: { dark: '#171c2b', light: '#ffffff' }
-    });
+    let svg = qrSvgCache.get(text);
+    if (!svg) {
+      svg = await QRCode.toString(text, {
+        type: 'svg',
+        margin: 1,
+        width: 220,
+        color: { dark: '#171c2b', light: '#ffffff' }
+      });
+      if (qrSvgCache.size >= 128) qrSvgCache.clear();
+      qrSvgCache.set(text, svg);
+    }
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(svg);
   } catch (_) {
     res.status(500).json({ error: 'qr_failed' });

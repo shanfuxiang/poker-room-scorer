@@ -929,6 +929,33 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
     return;
   }
 
+  // Split pot (multiple winners sharing the public pot)
+  if (items.length > 1 && items.every((x) => x.fromId === potId)) {
+    const names = items.map((x) => getSeatName(x.toId)).join(' 和 ');
+    const total = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
+    const line = pickPackLine('pot_split', {
+      jianghu: [
+        `见者有份！${names} 平分锅底，共分走 ${total} 分！`,
+        `和气生财！${names} 联手平分了 ${total} 分公池锅底！`
+      ],
+      roast: [
+        `好家伙居然打平了！${names} 一起瓜分锅底 ${total} 分，谁也没吃亏！`,
+        `这波雨露均沾，${names} 把 ${total} 分锅底分得明明白白！`
+      ],
+      drama: [
+        `家人们平局啦！${names} 默契平分锅底共 ${total} 分，主打一个和谐！`,
+        `一人一半感情不散！${names} 共同拿下公池 ${total} 分！`
+      ],
+      hype: [
+        `平分秋色！${names} 共同瓜分 ${total} 分锅底奖池！`,
+        `势均力敌！${names} 平分公池 ${total} 分！`
+      ],
+      classic: [`${names} 平分锅底，共 ${total} 分`]
+    }, pack.id);
+    setTimeout(() => speakLine(line), 150);
+    return;
+  }
+
   // Single transfer
   if (items.length === 1) {
     const from = getSeatName(items[0].fromId);
