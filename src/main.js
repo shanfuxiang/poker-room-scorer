@@ -234,6 +234,7 @@ let activeRoomTab = 0; // 0: 牌桌, 1: 流水, 2: 走势榜 (swipeable left/rig
 let layoutMode = safeGet(LAYOUT_KEY) || 'table'; // 'table' (围坐) | 'list' (列表)
 let lobbySeatCount = 4;
 let ledgerFilterSeatId = '';
+let ledgerFilterTag = '';
 let openSwipeCardId = null;
 let detailsTab = 'log';
 let chartInspectStep = null;
@@ -1018,6 +1019,8 @@ function leaveToLobby() {
   disconnectWs();
   activeRoom = null;
   lastToolResult = null;
+  ledgerFilterSeatId = '';
+  ledgerFilterTag = '';
   setRoomCodeInUrl(null);
   viewState = 'lobby';
   renderApp();
@@ -1460,6 +1463,18 @@ function bindAvatarGallery(container, { prefix = 'av', onCategory, onPick, onRan
   if (upBtn) upBtn.addEventListener('click', onUpload);
 }
 
+const FUN_NICKNAMES = [
+  '摸鱼赌神', '炸弹专业户', '稳如卡皮巴拉', '牌桌显眼包',
+  '今晚买单王', '清场小能手', '天选大地主', '顺子收割机',
+  '牌桌慈善家', '绝地翻盘王', '顺风局战神', '发牌姬本姬',
+  '偷塔老六', '欧气爆棚哥', '淡定水豚君', '王炸收藏家'
+];
+
+function pickRandomNickname(cur = '') {
+  const pool = FUN_NICKNAMES.filter((n) => n !== cur);
+  return pool[Math.floor(Math.random() * pool.length)] || FUN_NICKNAMES[0];
+}
+
 // ============================================================
 // VIEW A: LOBBY
 // ============================================================
@@ -1502,9 +1517,14 @@ function renderLobbyView(root) {
               </button>
               <div class="flex-1 min-w-0">
                 <label class="text-xs font-medium block mb-1" style="color: var(--ink-muted)">我的牌桌昵称（下次打开自动记住）</label>
-                <input id="lobby-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="输入昵称（如：祥、林66）"
-                  class="w-full px-3.5 py-2 rounded-xl text-sm font-bold border focus:outline-none"
-                  style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+                <div class="flex items-center gap-1.5">
+                  <input id="lobby-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="输入昵称（如：祥、林66）"
+                    class="flex-1 min-w-0 px-3.5 py-2 rounded-xl text-sm font-bold border focus:outline-none"
+                    style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+                  <button id="btn-lobby-rand-name" type="button" title="随机生成搞笑牌桌昵称"
+                    class="btn-press w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0"
+                    style="background: var(--surface-subtle); border-color: var(--border-soft)">🎲</button>
+                </div>
               </div>
             </div>
 
@@ -1603,6 +1623,13 @@ function renderLobbyView(root) {
     nameInp.addEventListener('change', () => {
       profile.name = nameInp.value.trim();
       saveProfile();
+    });
+    document.getElementById('btn-lobby-rand-name').addEventListener('click', () => {
+      const nextName = pickRandomNickname(nameInp.value.trim());
+      nameInp.value = nextName;
+      profile.name = nextName;
+      saveProfile();
+      playSfx('dice');
     });
     const doUploadLobby = () => {
       profile.name = nameInp.value.trim();
@@ -1764,9 +1791,14 @@ function renderInviteJoinView(root) {
               </button>
               <div class="flex-1 min-w-0 space-y-1">
                 <label class="text-xs font-medium block" style="color: var(--ink-muted)">输入你的昵称</label>
-                <input id="invite-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="如：玩家${seatsNow.length + 1}"
-                  class="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
-                  style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+                <div class="flex items-center gap-1.5">
+                  <input id="invite-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="如：玩家${seatsNow.length + 1}"
+                    class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
+                    style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+                  <button id="btn-invite-rand-name" type="button" title="随机生成搞笑牌桌昵称"
+                    class="btn-press w-10 h-10 rounded-xl border flex items-center justify-center text-base shrink-0"
+                    style="background: var(--surface-subtle); border-color: var(--border-soft)">🎲</button>
+                </div>
               </div>
             </div>
 
@@ -1785,6 +1817,13 @@ function renderInviteJoinView(root) {
     `;
 
     const nameInp = document.getElementById('invite-name-inp');
+    document.getElementById('btn-invite-rand-name').addEventListener('click', () => {
+      const nextName = pickRandomNickname(nameInp.value.trim());
+      nameInp.value = nextName;
+      profile.name = nextName;
+      saveProfile();
+      playSfx('dice');
+    });
     root.querySelectorAll('.btn-claim-seat').forEach((b) => {
       b.addEventListener('click', () => {
         profile.name = nameInp.value.trim();
@@ -2419,6 +2458,14 @@ function renderRoomView(root) {
   root.querySelectorAll('.btn-il-fp').forEach((b) => {
     b.addEventListener('click', () => { ledgerFilterSeatId = b.dataset.ilFp; playSfx('tap'); renderApp(); });
   });
+  root.querySelectorAll('.btn-il-tag').forEach((b) => {
+    b.addEventListener('click', () => {
+      const t = b.dataset.ilTag || '';
+      ledgerFilterTag = ledgerFilterTag === t ? '' : t;
+      playSfx('tap');
+      renderApp();
+    });
+  });
   root.querySelectorAll('.btn-il-del').forEach((b) => {
     b.addEventListener('click', () => undoTransfer(b.dataset.ilDel));
   });
@@ -2700,9 +2747,17 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
 function buildInlineLedgerHtml() {
   const seats = getSeats();
   const transfers = getTransfers();
+  const tagMap = new Map();
+  transfers.forEach((tx) => {
+    if (tx.tag) tagMap.set(tx.tag, (tagMap.get(tx.tag) || 0) + 1);
+  });
+  const tagEntries = [...tagMap.entries()].sort((a, b) => b[1] - a[1]);
+  if (ledgerFilterTag && !tagMap.has(ledgerFilterTag)) ledgerFilterTag = '';
+
   const filtered = transfers
     .map((tx, idx) => ({ tx, idx }))
     .filter(({ tx }) => !ledgerFilterSeatId || (tx.items || []).some((it) => it.fromId === ledgerFilterSeatId || it.toId === ledgerFilterSeatId))
+    .filter(({ tx }) => !ledgerFilterTag || tx.tag === ledgerFilterTag)
     .reverse();
 
   let summaryStripHtml = '';
@@ -2737,8 +2792,24 @@ function buildInlineLedgerHtml() {
     `;
   }
 
+  const tagStripHtml = tagEntries.length > 0
+    ? `
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5" data-no-swipe>
+        <button type="button" data-il-tag="" class="btn-il-tag btn-press px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap border"
+          style="${!ledgerFilterTag ? 'background: var(--brand-soft); color: var(--brand); border-color: color-mix(in srgb, var(--brand) 32%, transparent)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">全部牌型</button>
+        ${tagEntries.map(([tag, cnt]) => {
+          const active = ledgerFilterTag === tag;
+          return `
+            <button type="button" data-il-tag="${escapeHtml(tag)}" class="btn-il-tag btn-press px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap border"
+              style="${active ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">${escapeHtml(tag)} ×${cnt}</button>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
+
   return `
-    <div class="card-surface rounded-2xl p-3.5 space-y-3">
+    <div class="card-surface rounded-2xl p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2" data-no-swipe>
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           <button type="button" data-il-fp="" class="btn-il-fp btn-press px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap border"
@@ -2753,6 +2824,7 @@ function buildInlineLedgerHtml() {
           <button type="button" id="btn-il-csv" class="btn-press px-2 py-1 rounded-lg text-xs font-semibold border" style="border-color: var(--border-soft); background: var(--surface-subtle)">CSV</button>
         </div>
       </div>
+      ${tagStripHtml}
       ${summaryStripHtml}
 
       ${filtered.length === 0
@@ -4862,6 +4934,34 @@ function buildTrendAndAwardsHtml() {
     `
     : '';
 
+  const statsTableHtml = `
+    <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold">📊 全员收支明细（第 ${activeRoom.epoch || 1} 轮）</span>
+        <span class="text-[11px]" style="color: var(--ink-muted)">收/出笔数 · 最高单笔</span>
+      </div>
+      <div class="space-y-1.5">
+        ${byScore.map((s, idx) => {
+          const m = metrics[s.id] || { score: 0, inCount: 0, outCount: 0, maxIn: 0 };
+          return `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-xs" style="background: var(--surface); border-color: var(--border-soft)">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-[11px] font-bold shrink-0 w-5 text-center">${['🥇', '🥈', '🥉'][idx] || `#${idx + 1}`}</span>
+                <span class="w-5 h-5 rounded-md overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</span>
+                <strong class="truncate max-w-[78px]">${escapeHtml(s.name)}</strong>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0 num">
+                <span class="text-[11px]" style="color: var(--ink-muted)">收${m.inCount}/出${m.outCount}</span>
+                ${m.maxIn > 0 ? `<span class="text-[11px] font-semibold" style="color: var(--brand)">顶+${m.maxIn}</span>` : ''}
+                <span class="font-extrabold min-w-[42px] text-right" style="color:${scoreColor(m.score)}">${formatSigned(m.score)}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
   return `
     <div class="trend-chart-wrap space-y-3.5">
       <div class="p-3 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
@@ -4890,6 +4990,7 @@ function buildTrendAndAwardsHtml() {
           </div>
         `).join('')}
       </div>
+      ${statsTableHtml}
       ${nemesisHtml}
       ${historyHtml}
     </div>
