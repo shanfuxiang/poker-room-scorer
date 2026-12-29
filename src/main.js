@@ -1066,31 +1066,31 @@ function renderApp() {
 // ============================================================
 // SHARED AVATAR GALLERY (20 爆款表情包 + 8 经典萌宠 + 随机 + 相册上传)
 // ============================================================
-function buildAvatarGalleryHtml({ selectedId, category = 'meme', prefix = 'av' }) {
+function buildAvatarGalleryHtml({ selectedId, category = 'abstract', prefix = 'av' }) {
   const list = getAvatarsByCategory(category);
   return `
     <div class="space-y-2" data-av-gallery="${prefix}">
-      <div class="flex items-center justify-between gap-1.5 flex-wrap">
-        <div class="inline-flex items-center gap-1 p-0.5 rounded-xl border text-[11px]" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+      <div class="flex items-center justify-between gap-1">
+        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-xl border text-[11px] shrink-0" style="background: var(--surface-subtle); border-color: var(--border-soft)">
           ${AVATAR_CATEGORIES.map((c) => {
             const active = c.id === category;
             return `
               <button type="button" data-av-cat="${c.id}"
-                class="${prefix}-cat-btn btn-press px-2 py-1 rounded-lg font-bold transition-all"
+                class="${prefix}-cat-btn btn-press px-2 py-1 rounded-lg font-bold transition-all whitespace-nowrap"
                 style="${active ? 'background: var(--surface); color: var(--brand); box-shadow: 0 1px 2px rgba(15,23,42,0.08)' : 'color: var(--ink-muted)'}">
                 ${c.label}
               </button>
             `;
           }).join('')}
         </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" id="${prefix}-rand-btn"
-            class="btn-press px-2 py-1 rounded-lg text-[11px] font-bold border"
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" id="${prefix}-rand-btn" title="随机换头像"
+            class="btn-press px-2 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap"
             style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)">
             🎲 随机
           </button>
-          <button type="button" id="${prefix}-upload-btn"
-            class="btn-press btn-soft-brand px-2 py-1 rounded-lg text-[11px] font-bold">
+          <button type="button" id="${prefix}-upload-btn" title="从相册上传照片"
+            class="btn-press btn-soft-brand px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap">
             📷 相册
           </button>
         </div>
@@ -1142,7 +1142,7 @@ function bindAvatarGallery(container, { prefix = 'av', onCategory, onPick, onRan
 // ============================================================
 function renderLobbyView(root) {
   let pickedAvatar = profile.avatar;
-  let avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'meme';
+  let avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'abstract';
 
   const paint = () => {
     root.innerHTML = `
@@ -1297,7 +1297,7 @@ function renderLobbyView(root) {
       onRandom: () => {
         profile.name = nameInp.value.trim();
         pickedAvatar = pickRandomAvatar(pickedAvatar);
-        avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'meme';
+        avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'abstract';
         profile.avatar = pickedAvatar;
         saveProfile();
         paint();
@@ -1343,7 +1343,7 @@ function renderLobbyView(root) {
 // ============================================================
 function renderInviteJoinView(root) {
   let pickedAvatar = profile.avatar;
-  let avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'meme';
+  let avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'abstract';
   const paint = () => {
     const seatsNow = activeRoom.seats || [];
     root.innerHTML = `
@@ -1418,7 +1418,7 @@ function renderInviteJoinView(root) {
       onRandom: () => {
         profile.name = nameInp.value.trim();
         pickedAvatar = pickRandomAvatar(pickedAvatar);
-        avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'meme';
+        avCategory = AVATARS.find((a) => a.id === pickedAvatar)?.category || 'abstract';
         profile.avatar = pickedAvatar;
         saveProfile();
         paint();
@@ -3544,7 +3544,7 @@ function openSeatProfileSheet(seatId) {
   const canEdit = isSelf || (s.isVirtual && isHost());
   const isDealer = activeRoom.dealerId === s.id;
   let chosenAvatar = s.avatar;
-  let avCategory = AVATARS.find((a) => a.id === chosenAvatar)?.category || 'meme';
+  let avCategory = AVATARS.find((a) => a.id === chosenAvatar)?.category || 'abstract';
   let localCombo = { id: '', count: 0 };
 
   const renderBody = () => {
@@ -3654,7 +3654,7 @@ function openSeatProfileSheet(seatId) {
       onRandom: () => {
         syncEditName();
         chosenAvatar = pickRandomAvatar(chosenAvatar);
-        avCategory = AVATARS.find((a) => a.id === chosenAvatar)?.category || 'meme';
+        avCategory = AVATARS.find((a) => a.id === chosenAvatar)?.category || 'abstract';
         renderBody();
       },
       onUpload: doUploadSeat
