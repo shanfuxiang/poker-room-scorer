@@ -21,7 +21,15 @@ import {
   ChevronRight,
   Send,
   Layers,
-  X
+  X,
+  Dices,
+  Smile,
+  Coins,
+  ImageDown,
+  BellRing,
+  Swords,
+  Zap,
+  Shuffle
 } from 'lucide';
 
 export const ICONS = {
@@ -47,7 +55,15 @@ export const ICONS = {
   ChevronRight,
   Send,
   Layers,
-  X
+  X,
+  Dices,
+  Smile,
+  Coins,
+  ImageDown,
+  BellRing,
+  Swords,
+  Zap,
+  Shuffle
 };
 
 export function iconSvg(name, size = 16, extraClass = '', strokeWidth = 2) {

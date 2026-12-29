@@ -15,6 +15,7 @@ const dataFile = path.join(dataDir, 'rooms.json');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
+const POT_ID = '__POT__';
 
 // ============================================================
 // PERSISTENT ROOM STORE (data/rooms.json)
@@ -85,22 +86,19 @@ function getLanIpv4() {
   const candidates = [];
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
-        candidates.push(net.address);
-      }
+      if (net.family === 'IPv4' && !net.internal) candidates.push(net.address);
     }
   }
-  // Prefer typical Wi-Fi private subnets (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
-  const preferred =
+  return (
     candidates.find((ip) => ip.startsWith('192.168.')) ||
     candidates.find((ip) => ip.startsWith('10.')) ||
     candidates[0] ||
-    null;
-  return preferred;
+    null
+  );
 }
 
 function computeRoomScores(room) {
-  const map = {};
+  const map = { [POT_ID]: 0 };
   for (const s of room.seats) map[s.id] = 0;
   for (const tx of room.transfers) {
     if ((tx.epoch || 1) !== (room.epoch || 1)) continue;
@@ -117,8 +115,8 @@ function computeRoomScores(room) {
 // ============================================================
 // WEBSOCKET ROOM HUB
 // ============================================================
-// Map<roomCode, Set<{ ws, playerId }>>
 const roomClients = new Map();
+const interactCooldown = new Map();
 
 function getOnlinePlayerIds(roomCode) {
   const set = roomClients.get(roomCode);
@@ -132,10 +130,14 @@ function getOnlinePlayerIds(roomCode) {
 
 function buildPublicRoomSnapshot(room) {
   const epoch = room.epoch || 1;
+  const scores = computeRoomScores(room);
   return {
     roomCode: room.roomCode,
     name: room.name,
     hostId: room.hostId,
+    dealerId: room.dealerId || null,
+    potEnabled: Boolean(room.potEnabled),
+    potBalance: round2(scores[POT_ID] || 0),
     redPositive: room.redPositive !== false,
     epoch,
     createdAt: room.createdAt,
@@ -181,9 +183,7 @@ app.get('/api/server-info', (_req, res) => {
 
 app.get('/api/qr', async (req, res) => {
   const text = String(req.query.text || '').trim();
-  if (!text || text.length > 500) {
-    return res.status(400).json({ error: 'invalid_text' });
-  }
+  if (!text || text.length > 500) return res.status(400).json({ error: 'invalid_text' });
   try {
     const svg = await QRCode.toString(text, {
       type: 'svg',
@@ -194,7 +194,7 @@ app.get('/api/qr', async (req, res) => {
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(svg);
-  } catch (err) {
+  } catch (_) {
     res.status(500).json({ error: 'qr_failed' });
   }
 });
@@ -213,19 +213,13 @@ app.post('/api/rooms', (req, res) => {
     roomCode,
     name: `多人-${roomCode} 房间`,
     hostId: playerId,
+    dealerId: playerId,
+    potEnabled: false,
     redPositive: true,
     epoch: 1,
     createdAt: now,
     updatedAt: now,
-    seats: [
-      {
-        id: playerId,
-        isVirtual: false,
-        name,
-        avatar,
-        joinedAt: now
-      }
-    ],
+    seats: [{ id: playerId, isVirtual: false, name, avatar, joinedAt: now }],
     transfers: []
   };
 
@@ -234,14 +228,12 @@ app.post('/api/rooms', (req, res) => {
   res.status(201).json({ room: buildPublicRoomSnapshot(room) });
 });
 
-// Get room info
 app.get('/api/rooms/:code', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
   res.json({ room: buildPublicRoomSnapshot(room) });
 });
 
-// Join room as a player
 app.post('/api/rooms/:code/join', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -251,16 +243,13 @@ app.post('/api/rooms/:code/join', (req, res) => {
 
   const existing = room.seats.find((s) => s.id === playerId);
   if (!existing) {
-    if (room.seats.length >= 8) {
-      return res.status(400).json({ error: '房间人数已满（最多 8 人）' });
-    }
-    const defaultNames = ['玩家1', '玩家2', '玩家3', '玩家4', '玩家5', '玩家6', '玩家7', '玩家8'];
+    if (room.seats.length >= 8) return res.status(400).json({ error: '房间人数已满（最多 8 人）' });
     const defaultAvatars = ['bunny', 'boss', 'shiba', 'cat', 'panda', 'fox', 'spade', 'heart'];
     const idx = room.seats.length;
     room.seats.push({
       id: playerId,
       isVirtual: false,
-      name: cleanStr(req.body?.playerName, 16, defaultNames[idx] || `玩家${idx + 1}`),
+      name: cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`),
       avatar: cleanStr(req.body?.avatar, 24, defaultAvatars[idx % defaultAvatars.length]),
       joinedAt: Date.now()
     });
@@ -273,18 +262,13 @@ app.post('/api/rooms/:code/join', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Add virtual seat (host only)
 app.post('/api/rooms/:code/seats', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
   const actorId = cleanStr(req.body?.actorId, 64);
-  if (actorId !== room.hostId) {
-    return res.status(403).json({ error: '仅房主可添加线下代记座位' });
-  }
-  if (room.seats.length >= 8) {
-    return res.status(400).json({ error: '房间最多支持 8 个座位' });
-  }
+  if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可添加线下代记座位' });
+  if (room.seats.length >= 8) return res.status(400).json({ error: '房间最多支持 8 个座位' });
 
   const seatId = 'seat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
   room.seats.push({
@@ -302,7 +286,6 @@ app.post('/api/rooms/:code/seats', (req, res) => {
   res.status(201).json({ room: snapshot });
 });
 
-// Update seat nickname/avatar (self or host for virtual seats)
 app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -330,7 +313,6 @@ app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Delete virtual seat (host only, must have 0 score)
 app.delete('/api/rooms/:code/seats/:seatId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -348,6 +330,7 @@ app.delete('/api/rooms/:code/seats/:seatId', (req, res) => {
   }
 
   room.seats = room.seats.filter((s) => s.id !== seat.id);
+  if (room.dealerId === seat.id) room.dealerId = room.hostId;
   room.updatedAt = Date.now();
   scheduleSave();
 
@@ -356,18 +339,20 @@ app.delete('/api/rooms/:code/seats/:seatId', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Record a transfer (single or batch)
+// Record transfer (supports players AND __POT__ pot ante/sweep!)
 app.post('/api/rooms/:code/transfers', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
   const createdBy = cleanStr(req.body?.createdBy, 64);
   if (!room.seats.some((s) => s.id === createdBy)) {
-    return res.status(403).json({ error: '请先入座后再给分' });
+    return res.status(403).json({ error: '请先入座后再记分' });
   }
 
   const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-  const validSeatIds = new Set(room.seats.map((s) => s.id));
+  const validIds = new Set(room.seats.map((s) => s.id));
+  validIds.add(POT_ID);
+
   const items = rawItems
     .slice(0, 8)
     .map((it) => ({
@@ -377,16 +362,29 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
     }))
     .filter(
       (it) =>
-        validSeatIds.has(it.fromId) &&
-        validSeatIds.has(it.toId) &&
+        validIds.has(it.fromId) &&
+        validIds.has(it.toId) &&
         it.fromId !== it.toId &&
         Number.isFinite(it.amount) &&
         it.amount > 0 &&
         it.amount <= 1000000
     );
 
-  if (!items.length) {
-    return res.status(400).json({ error: '给分明细无效' });
+  if (!items.length) return res.status(400).json({ error: '给分明细无效' });
+
+  // Prevent over-sweeping the pot
+  const potOut = round2(items.filter((it) => it.fromId === POT_ID).reduce((s, x) => s + x.amount, 0));
+  if (potOut > 0) {
+    const scores = computeRoomScores(room);
+    const curPot = round2(scores[POT_ID] || 0);
+    if (potOut > curPot + 0.009) {
+      return res.status(400).json({ error: `当前锅底仅剩 ${curPot} 分，无法超额领取` });
+    }
+  }
+
+  // Auto-enable pot banner if pot is used
+  if (items.some((it) => it.fromId === POT_ID || it.toId === POT_ID)) {
+    room.potEnabled = true;
   }
 
   const transfer = {
@@ -407,7 +405,6 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
   res.status(201).json({ transfer, room: snapshot });
 });
 
-// Undo/delete a transfer (creator or host)
 app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -430,32 +427,142 @@ app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Update room settings / reset epoch (host only)
+// Room settings (host can rename/reset/toggle redPositive; any seated player can toggle pot/dealer if host or allow dealer rotation)
 app.patch('/api/rooms/:code/settings', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
   const actorId = cleanStr(req.body?.actorId, 64);
-  if (actorId !== room.hostId) {
-    return res.status(403).json({ error: '仅房主可修改房间设置' });
+  if (!room.seats.some((s) => s.id === actorId)) {
+    return res.status(403).json({ error: '请先入座' });
+  }
+
+  const isHostActor = actorId === room.hostId;
+  if (req.body?.name !== undefined || req.body?.redPositive !== undefined || req.body?.resetEpoch === true) {
+    if (!isHostActor) return res.status(403).json({ error: '仅房主可修改此项房间设置' });
   }
 
   if (req.body?.name !== undefined) {
     const nm = cleanStr(req.body.name, 32);
     if (nm) room.name = nm;
   }
-  if (typeof req.body?.redPositive === 'boolean') {
-    room.redPositive = req.body.redPositive;
+  if (typeof req.body?.redPositive === 'boolean') room.redPositive = req.body.redPositive;
+  if (typeof req.body?.potEnabled === 'boolean') room.potEnabled = req.body.potEnabled;
+  if (req.body?.dealerId !== undefined) {
+    const dId = req.body.dealerId === null ? null : cleanStr(req.body.dealerId, 64);
+    if (dId === null || room.seats.some((s) => s.id === dId)) {
+      room.dealerId = dId;
+    }
   }
   if (req.body?.resetEpoch === true) {
     room.epoch = (room.epoch || 1) + 1;
   }
+
   room.updatedAt = Date.now();
   scheduleSave();
 
   const snapshot = buildPublicRoomSnapshot(room);
   broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
   res.json({ room: snapshot });
+});
+
+// Real-time Table Interactions: Barrage / Poke / Throw Props
+app.post('/api/rooms/:code/interact', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = cleanStr(req.body?.actorId, 64);
+  const actor = room.seats.find((s) => s.id === actorId);
+  if (!actor) return res.status(403).json({ error: '请先入座' });
+
+  const now = Date.now();
+  const lastAt = interactCooldown.get(actorId) || 0;
+  if (now - lastAt < 700) {
+    return res.status(429).json({ error: '手速太快啦，歇半秒再发' });
+  }
+  interactCooldown.set(actorId, now);
+
+  const kind = req.body?.kind === 'poke' ? 'poke' : 'barrage';
+  const emoji = cleanStr(req.body?.emoji, 8, '💬');
+  const text = cleanStr(req.body?.text, 36);
+  const targetId = cleanStr(req.body?.targetId, 64);
+  const target = targetId ? room.seats.find((s) => s.id === targetId) : null;
+
+  if (!text && !emoji) return res.status(400).json({ error: '互动内容为空' });
+
+  const event = {
+    id: 'ev_' + now + '_' + Math.random().toString(36).slice(2, 5),
+    kind,
+    actorId: actor.id,
+    actorName: actor.name,
+    targetId: target ? target.id : null,
+    targetName: target ? target.name : null,
+    emoji,
+    text,
+    ts: now
+  };
+
+  broadcastToRoom(room.roomCode, { type: 'table_interact', event });
+  res.json({ ok: true, event });
+});
+
+// Real-time Synced Table Mini-Games: Random Dealer Draw & Dice Roll
+app.post('/api/rooms/:code/tool', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = cleanStr(req.body?.actorId, 64);
+  const actor = room.seats.find((s) => s.id === actorId);
+  if (!actor) return res.status(403).json({ error: '请先入座' });
+
+  const action = cleanStr(req.body?.action, 24);
+  const now = Date.now();
+
+  if (action === 'draw_dealer') {
+    if (!room.seats.length) return res.status(400).json({ error: '房间暂无玩家' });
+    const winner = room.seats[Math.floor(Math.random() * room.seats.length)];
+    const assignDealer = req.body?.assignDealer !== false;
+    if (assignDealer) {
+      room.dealerId = winner.id;
+      room.updatedAt = now;
+      scheduleSave();
+    }
+    const snapshot = buildPublicRoomSnapshot(room);
+    const payload = {
+      type: 'tool_result',
+      tool: 'draw_dealer',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      winnerId: winner.id,
+      winnerName: winner.name,
+      assignDealer,
+      room: snapshot,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  if (action === 'roll_dice') {
+    const count = Math.max(1, Math.min(2, Number(req.body?.count) || 2));
+    const dice = Array.from({ length: count }, () => Math.floor(Math.random() * 6) + 1);
+    const sum = dice.reduce((a, b) => a + b, 0);
+    const payload = {
+      type: 'tool_result',
+      tool: 'roll_dice',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      dice,
+      sum,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  return res.status(400).json({ error: '未知工具操作' });
 });
 
 // Static frontend
@@ -489,7 +596,6 @@ wss.on('connection', (ws, req) => {
   if (!roomClients.has(roomCode)) roomClients.set(roomCode, new Set());
   roomClients.get(roomCode).add(entry);
 
-  // Send immediate full snapshot and notify presence
   const snap = buildPublicRoomSnapshot(room);
   ws.send(JSON.stringify({ type: 'room_state', room: snap }));
   broadcastToRoom(roomCode, { type: 'presence', onlineIds: snap.onlineIds });
@@ -497,9 +603,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (data) => {
     try {
       const msg = JSON.parse(String(data));
-      if (msg.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong' }));
-      }
+      if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
     } catch (_) {}
   });
 
@@ -520,8 +624,6 @@ server.listen(PORT, HOST, () => {
   const lanIp = getLanIpv4();
   console.log(`\n♠ 多人打牌记分房间服务已启动！`);
   console.log(`  本机访问：http://localhost:${PORT}`);
-  if (lanIp) {
-    console.log(`  同 Wi-Fi 手机扫码/直连：http://${lanIp}:${PORT}`);
-  }
+  if (lanIp) console.log(`  同 Wi-Fi 手机扫码/直连：http://${lanIp}:${PORT}`);
   console.log('');
 });

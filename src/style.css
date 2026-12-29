@@ -283,3 +283,46 @@ input[type="number"]::-webkit-outer-spin-button {
 input[type="number"] { -moz-appearance: textfield; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Floating Barrage / Danmaku Pills */
+@keyframes barragePop {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.9); }
+  12% { opacity: 1; transform: translateY(0) scale(1); }
+  84% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-14px) scale(0.94); }
+}
+.barrage-pill {
+  animation: barragePop 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
+  color: var(--surface);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.32);
+}
+
+/* Flying Reaction Prop Emoji on Player Card */
+@keyframes propBurst {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.4) rotate(-18deg); }
+  25% { opacity: 1; transform: translate(-50%, -6px) scale(1.35) rotate(8deg); }
+  75% { opacity: 1; transform: translate(-50%, -18px) scale(1.1) rotate(-4deg); }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(0.85) rotate(10deg); }
+}
+.prop-burst {
+  animation: propBurst 1.8s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+/* Dice Tumble Animation */
+@keyframes diceTumble {
+  0% { transform: rotate(0deg) scale(0.85); }
+  30% { transform: rotate(-16deg) scale(1.12); }
+  65% { transform: rotate(14deg) scale(1.06); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+.dice-tumble {
+  animation: diceTumble 420ms cubic-bezier(0.2, 1.1, 0.4, 1);
+}
+
+/* Gold Pot Banner */
+.pot-banner {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--amber) 14%, var(--surface)) 0%, var(--surface) 100%);
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--border-soft));
+}
