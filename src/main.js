@@ -902,13 +902,13 @@ function ensureOverlayDom() {
   wrap.innerHTML = `
     <div id="barrage-stage" class="fixed top-4 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 pointer-events-none w-full max-w-[440px] px-3"></div>
     <div id="overlay" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
-      style="background: rgba(10, 14, 24, 0.54); backdrop-filter: blur(4px);">
-      <div id="sheet" class="w-full max-w-[460px] card-surface rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl sheet-in">
+      style="background: rgba(9, 13, 24, 0.58); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);">
+      <div id="sheet" class="w-full max-w-[460px] card-surface rounded-t-[28px] sm:rounded-[28px] max-h-[88vh] flex flex-col overflow-hidden shadow-2xl sheet-in">
         <div class="pt-2.5 pb-0.5 flex justify-center sm:hidden">
-          <div class="w-10 h-1 rounded-full" style="background: var(--border-soft)"></div>
+          <div class="sheet-handle"></div>
         </div>
         <div class="px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0" style="border-color: var(--border-soft)">
-          <h2 id="sheet-title" class="text-base font-bold truncate">操作</h2>
+          <h2 id="sheet-title" class="text-[15px] font-extrabold tracking-tight truncate">操作</h2>
           <button id="sheet-close" type="button" class="btn-press w-8 h-8 rounded-full flex items-center justify-center" style="background: var(--surface-subtle); color: var(--ink-muted)" aria-label="关闭">${iconSvg('X', 15)}</button>
         </div>
         <div id="sheet-body" class="p-4 overflow-y-auto space-y-4"></div>
@@ -1096,7 +1096,7 @@ function buildAvatarGalleryHtml({ selectedId, category = 'meme', prefix = 'av' }
         </div>
       </div>
 
-      <div class="grid grid-cols-5 gap-1.5 max-h-[216px] overflow-y-auto py-0.5 pr-0.5">
+      <div class="grid grid-cols-5 gap-1.5 max-h-[236px] overflow-y-auto py-0.5 pr-0.5">
         ${list.map((av) => {
           const active = selectedId === av.id;
           return `
@@ -1227,17 +1227,17 @@ function renderLobbyView(root) {
             </div>
           </section>
 
-          <section class="card-surface rounded-2xl p-3.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-xs font-semibold" style="color: var(--ink-muted)">
-              ${iconSvg('Palette', 15)}
-              <span>牌桌皮肤</span>
+          <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between text-xs font-semibold" style="color: var(--ink-muted)">
+              <span class="inline-flex items-center gap-1.5">${iconSvg('Palette', 15)}<span>牌桌皮肤</span></span>
+              <span class="text-[11px] opacity-80">三套棋牌室主题一键切换</span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="grid grid-cols-3 gap-1.5">
               ${THEMES.map((t) => `
                 <button type="button" data-pick-theme="${t.id}"
-                  class="btn-pick-theme btn-press px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1.5"
+                  class="btn-pick-theme btn-press py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 whitespace-nowrap"
                   style="${currentTheme === t.id ? 'border-color: var(--brand); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">
-                  <span class="w-2.5 h-2.5 rounded-full" style="background: ${t.swatch}"></span>
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: ${t.swatch}"></span>
                   <span>${t.name}</span>
                 </button>
               `).join('')}
@@ -1473,7 +1473,7 @@ function renderRoomView(root) {
     <div class="phone-shell min-h-screen sm:min-h-0 flex flex-col max-w-[460px] mx-auto sm:rounded-[30px] sm:border overflow-hidden" style="border-color: var(--border-soft)">
 
       <!-- CURVED HERO HEADER -->
-      <header class="hero-header rounded-b-[28px] px-4 pt-3.5 pb-12 select-none">
+      <header class="hero-header rounded-b-[26px] px-4 pt-3 pb-10 select-none">
         <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-[0.06]" aria-hidden="true" viewBox="0 0 460 150" preserveAspectRatio="xMidYMid slice">
           <text x="26" y="70" font-size="54" fill="currentColor" transform="rotate(-14 26 70)">♠</text>
           <text x="148" y="132" font-size="44" fill="currentColor" transform="rotate(10 148 132)">♥</text>
@@ -1484,15 +1484,15 @@ function renderRoomView(root) {
         <div class="relative z-10 flex items-center justify-between gap-2">
           <button id="btn-home" type="button" title="返回房间大厅"
             class="btn-press glass-pill w-9 h-9 rounded-full flex items-center justify-center focus:outline-none" aria-label="房间大厅">
-            ${iconSvg('Home', 17)}
+            ${iconSvg('Home', 16)}
           </button>
 
           <button id="btn-open-qr-top" type="button" title="点击显示房间二维码"
             class="btn-press flex-1 min-w-0 flex flex-col items-center px-2 py-0.5 rounded-xl hover:bg-black/10">
-            <h1 class="text-base font-extrabold tracking-tight truncate max-w-full">${escapeHtml(activeRoom.name)}</h1>
-            <span class="text-xs opacity-85 flex items-center gap-1.5 mt-0.5">
-              <span class="w-2 h-2 rounded-full inline-block ${wsConnected ? 'pulse-dot' : ''}" style="background: ${wsConnected ? '#4ade80' : '#fbbf24'}"></span>
-              <span>${wsConnected ? `${seats.length} 人在座 · 实时联机` : '正在重连…'}</span>
+            <h1 class="text-[15px] font-extrabold tracking-tight truncate max-w-full">${escapeHtml(activeRoom.name)}</h1>
+            <span class="text-[11px] opacity-85 flex items-center gap-1.5 mt-0.5">
+              <span class="w-1.5 h-1.5 rounded-full inline-block ${wsConnected ? 'pulse-dot' : ''}" style="background: ${wsConnected ? '#4ade80' : '#fbbf24'}"></span>
+              <span>${wsConnected ? `${seats.length}/${activeRoom.maxSeats || 4} 人在座 · 实时联机` : '正在重连…'}</span>
             </span>
           </button>
 
@@ -1511,64 +1511,64 @@ function renderRoomView(root) {
       </header>
 
       <!-- FLOATING OVERLAP KPI BRIDGE CARD -->
-      <div class="px-3.5 -mt-8 relative z-20">
-        <div class="kpi-bridge rounded-2xl p-1.5 grid grid-cols-3 divide-x" style="border-color: var(--border-soft)">
-          <button id="kpi-rounds" type="button" class="btn-press px-2.5 py-2 text-left rounded-xl hover:opacity-85">
-            <div class="text-xs flex items-center gap-1" style="color: var(--ink-muted)">
-              ${iconSvg('ListOrdered', 13)}
+      <div class="px-3.5 -mt-7 relative z-20">
+        <div class="kpi-bridge rounded-2xl p-1 flex items-stretch">
+          <button id="kpi-rounds" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
+            <div class="text-[11px] flex items-center gap-1" style="color: var(--ink-muted)">
+              ${iconSvg('ListOrdered', 12)}
               <span>已记笔数</span>
             </div>
-            <div class="text-sm font-extrabold num mt-1 truncate">${transfers.length} 笔</div>
+            <div class="text-sm font-extrabold num mt-0.5 truncate">${transfers.length} 笔</div>
           </button>
 
-          <button id="kpi-leader" type="button" class="btn-press px-2.5 py-2 text-left rounded-xl hover:opacity-85" style="border-color: var(--border-soft)">
-            <div class="text-xs flex items-center gap-1" style="color: var(--ink-muted)">
-              <span style="color: var(--amber)">${iconSvg('Crown', 13)}</span>
+          <span class="w-px my-2 shrink-0" style="background: var(--border-soft)"></span>
+
+          <button id="kpi-leader" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
+            <div class="text-[11px] flex items-center gap-1" style="color: var(--ink-muted)">
+              <span style="color: var(--amber)">${iconSvg('Crown', 12)}</span>
               <span>当前领跑</span>
             </div>
-            <div class="text-sm font-extrabold num mt-1 truncate">${leaderId ? `${escapeHtml(topSeat.name)} ${formatSigned(topScore)}` : '旗鼓相当'}</div>
+            <div class="text-sm font-extrabold num mt-0.5 truncate">${leaderId ? `${escapeHtml(topSeat.name)} ${formatSigned(topScore)}` : '旗鼓相当'}</div>
           </button>
 
-          <button id="kpi-qr" type="button" class="btn-press px-2.5 py-2 text-left rounded-xl hover:opacity-85" style="border-color: var(--border-soft)">
-            <div class="text-xs flex items-center gap-1" style="color: var(--brand)">
-              ${iconSvg('QrCode', 13)}
+          <span class="w-px my-2 shrink-0" style="background: var(--border-soft)"></span>
+
+          <button id="kpi-qr" type="button" class="btn-press flex-1 min-w-0 px-2.5 py-1.5 text-left rounded-xl hover:opacity-85">
+            <div class="text-[11px] flex items-center gap-1" style="color: var(--brand)">
+              ${iconSvg('QrCode', 12)}
               <span class="font-semibold">扫码进房</span>
             </div>
-            <div class="text-sm font-extrabold num mt-1 truncate" style="color: var(--brand)">显示二维码</div>
+            <div class="text-sm font-extrabold num mt-0.5 truncate" style="color: var(--brand)">显示二维码</div>
           </button>
         </div>
       </div>
 
       <!-- COMPACT ACTION & VOICE TOOLBAR -->
-      <div class="px-3.5 pt-3 pb-1 flex items-center justify-between gap-1.5" data-no-swipe>
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      <div class="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2" data-no-swipe>
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x py-0.5 pr-4 flex-1 min-w-0">
           <button id="btn-layout-toggle" type="button" title="切换围坐牌桌 / 列表模式"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border shrink-0"
-            style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
             <span>${layoutMode === 'table' ? '🪑 围坐' : '☰ 列表'}</span>
           </button>
           <button id="btn-tools-sheet" type="button"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
-            style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
             <span style="color: var(--amber)">${iconSvg('Dices', 13)}</span>
             <span>抽庄/骰子/转盘</span>
           </button>
           <button id="btn-voice-pack" type="button" title="切换语音包与音效"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border shrink-0"
-            style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 24%, transparent); color: var(--brand)">
+            class="toolbar-chip-accent btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
             <span>${getVoicePack().emoji}</span>
             <span>${escapeHtml(getVoicePack().badge)}语音</span>
           </button>
           <button id="btn-add-seat" type="button"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
-            style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
             <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
             <span>加人</span>
           </button>
         </div>
 
         <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${isSoundEnabled()}"
-          class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0" title="开关音效与语音">
+          class="inline-flex items-center gap-1 text-xs font-medium shrink-0" title="开关音效与语音">
           <span style="color: var(--ink-muted)">${isSoundEnabled() ? iconSvg('Volume2', 14) : iconSvg('VolumeX', 14)}</span>
           <span class="switch-track ${isSoundEnabled() ? 'on' : ''}">
             <span class="switch-thumb"></span>
@@ -1577,19 +1577,19 @@ function renderRoomView(root) {
       </div>
 
       <!-- SWIPEABLE 3-TAB BAR (点选或左右滑动切换页面) -->
-      <div class="px-3.5 pt-1.5 pb-1">
+      <div class="px-3.5 pt-1 pb-1.5">
         <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
           <button type="button" data-rtab="0" class="btn-rtab py-1.5 rounded-xl font-bold transition-all"
-            style="${activeRoomTab === 0 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 6px -2px rgba(15,23,42,0.12)' : 'color: var(--ink-muted)'}">
+            style="${activeRoomTab === 0 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
             ♠ 牌桌
           </button>
           <button type="button" data-rtab="1" class="btn-rtab py-1.5 rounded-xl font-bold transition-all inline-flex items-center justify-center gap-1"
-            style="${activeRoomTab === 1 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 6px -2px rgba(15,23,42,0.12)' : 'color: var(--ink-muted)'}">
+            style="${activeRoomTab === 1 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
             <span>📜 流水</span>
-            ${transfers.length > 0 ? `<span class="text-[10px] px-1.5 py-[1px] rounded-full num" style="background: var(--brand-soft); color: var(--brand)">${transfers.length}</span>` : ''}
+            ${transfers.length > 0 ? `<span class="text-[10px] px-1.5 py-[1px] rounded-full num font-extrabold" style="background: var(--brand-soft); color: var(--brand)">${transfers.length}</span>` : ''}
           </button>
           <button type="button" data-rtab="2" class="btn-rtab py-1.5 rounded-xl font-bold transition-all"
-            style="${activeRoomTab === 2 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 2px 6px -2px rgba(15,23,42,0.12)' : 'color: var(--ink-muted)'}">
+            style="${activeRoomTab === 2 ? 'background: var(--surface); color: var(--ink); box-shadow: 0 3px 10px -4px rgba(15,23,42,0.16)' : 'color: var(--ink-muted)'}">
             📈 走势榜
           </button>
         </div>
@@ -1730,30 +1730,26 @@ function renderRoomView(root) {
 
             <!-- ONE-TAP TAKEOVER & VOICE TAUNT BAR -->
             <section class="pt-0.5" data-no-swipe>
-              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x py-1 pr-6">
                 <button type="button" id="btn-bar-takeover"
-                  class="btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold text-white shadow-sm"
-                  style="background: linear-gradient(135deg, #ef4444, #f59e0b)">
+                  class="btn-takeover btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold">
                   <span>💥</span>
                   <span>霸屏特效</span>
                 </button>
                 <button type="button" id="btn-quick-wild"
-                  class="btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-2xs"
-                  style="background: linear-gradient(135deg, var(--brand-soft), color-mix(in srgb, var(--amber-soft) 75%, var(--surface))); border-color: color-mix(in srgb, var(--brand) 38%, transparent); color: var(--brand)">
+                  class="toolbar-chip-accent btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold">
                   <span>🎲</span>
                   <span>随机整活</span>
                 </button>
                 ${VOICE_TAUNTS.map((t) => `
                   <button type="button" data-quick-taunt="${t.key}"
-                    class="btn-quick-taunt btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border shadow-2xs"
-                    style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+                    class="btn-quick-taunt toolbar-chip btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold">
                     <span>${t.emoji}</span>
                     <span>${t.label}</span>
                   </button>
                 `).join('')}
                 <button type="button" id="btn-open-danmaku"
-                  class="btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border"
-                  style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 28%, transparent); color: var(--brand)">
+                  class="toolbar-chip-accent btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold">
                   <span>💬</span>
                   <span>发弹幕</span>
                 </button>
@@ -1769,8 +1765,8 @@ function renderRoomView(root) {
                     <span class="text-xs font-bold truncate">${balanced ? '牌桌动态 · 左滑看全部流水' : `牌桌动态 · 差额 ${formatSigned(totalSum)}`}</span>
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
-                    ${canUndoLast ? `<button id="btn-feed-undo" type="button" class="btn-press inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style="background: var(--pos-red-soft); color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
-                    <button id="btn-feed-more" type="button" class="text-xs font-semibold hover:underline" style="color: var(--brand)">流水 →</button>
+                    ${canUndoLast ? `<button id="btn-feed-undo" type="button" class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold" style="background: var(--pos-red-soft); color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
+                    <button id="btn-feed-more" type="button" class="text-xs font-bold hover:underline" style="color: var(--brand)">流水 →</button>
                   </div>
                 </div>
                 <div class="p-3">
@@ -1781,7 +1777,7 @@ function renderRoomView(root) {
                             ? `当前 ${seats.length}/${activeRoom.maxSeats || 4} 人已入座，点牌桌空位或下方二维码让牌友扫码秒进！`
                             : '牌友已全员就位！点头像连击砸番茄/丢炸弹，点「💥 霸屏特效」全屏轰炸！'}
                         </div>
-                        <button id="btn-feed-qr" type="button" class="btn-press btn-soft-brand px-4 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5">
+                        <button id="btn-feed-qr" type="button" class="btn-press btn-soft-brand px-4 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5">
                           ${iconSvg('QrCode', 14)}
                           <span>打开房间二维码（${escapeHtml(formatCodeSpaced(activeRoom.roomCode))}）</span>
                         </button>
@@ -1840,17 +1836,16 @@ function renderRoomView(root) {
         </div>
       </div>
 
-      <!-- GLASSMORPHIC STICKY BOTTOM DOCK -->
-      <footer class="sticky bottom-0 z-20 px-3.5 py-3 border-t flex items-center gap-2" style="background: color-mix(in srgb, var(--surface) 92%, transparent); border-color: var(--border-soft); backdrop-filter: blur(12px)">
+      <!-- EXECUTIVE FROSTED STICKY BOTTOM DOCK -->
+      <footer class="dock-footer sticky bottom-0 z-20 px-3.5 py-2.5 flex items-center gap-2.5">
         <button id="btn-dock-takeover" type="button"
-          class="btn-press flex-1 py-2.5 px-3.5 rounded-xl text-sm font-extrabold text-white flex items-center justify-center gap-1.5 shadow-md"
-          style="background: linear-gradient(135deg, #ef4444 0%, #f59e0b 100%)">
+          class="btn-takeover btn-press flex-1 py-2.5 px-4 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1.5">
           <span>💥</span>
           <span>全屏霸屏大招</span>
         </button>
 
         <button id="btn-dock-poster" type="button" title="生成战绩海报图"
-          class="btn-press btn-soft-brand py-2.5 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 shrink-0">
+          class="btn-press btn-soft-brand py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-1.5 shrink-0">
           ${iconSvg('ImageDown', 16)}
           <span>战报图</span>
         </button>
@@ -2043,28 +2038,34 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
     const isLeader = leaderId === seat.id;
     const isOnline = onlineSet.has(seat.id);
     const col = scoreColor(m.score);
+    const scoreBg =
+      m.score > 0
+        ? (activeRoom.redPositive !== false ? 'var(--pos-red-soft)' : 'var(--neg-green-soft)')
+        : m.score < 0
+        ? (activeRoom.redPositive !== false ? 'var(--neg-green-soft)' : 'var(--pos-red-soft)')
+        : 'var(--surface-subtle)';
     const flash = flashDeltas[seat.id];
     const titleObj = titles[seat.id];
 
     return `
-      <div data-card-id="${escapeHtml(seat.id)}" class="seat-node ${isLeader ? 'seat-node-leader' : ''} rounded-2xl ${compact ? 'p-2' : 'p-2.5'} flex flex-col items-center text-center relative">
+      <div data-card-id="${escapeHtml(seat.id)}" class="seat-node ${isLeader ? 'seat-node-leader' : ''} rounded-2xl ${compact ? 'px-2 py-2' : 'px-2.5 py-2.5'} flex flex-col items-center text-center relative">
         ${flash ? `<span class="delta-pop absolute -top-3 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap z-20" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
         <button type="button" data-seat-profile="${escapeHtml(seat.id)}" class="btn-seat-profile flex flex-col items-center gap-1 w-full focus:outline-none group">
-          <div class="relative ${compact ? 'w-10 h-10' : 'w-12 h-12'} rounded-2xl border-2 shrink-0 shadow-xs"
-            style="border-color: ${!seat.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 60%, var(--border-soft))' : 'var(--border-soft)'}">
+          <div class="relative ${compact ? 'w-11 h-11' : 'w-12 h-12'} rounded-2xl border-2 shrink-0 shadow-xs"
+            style="border-color: ${isLeader ? 'var(--gold-ring)' : !seat.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 60%, var(--border-soft))' : 'var(--border-soft)'}">
             <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(seat.avatar)}</div>
-            ${isLeader ? `<span title="当前领跑" class="absolute -top-2 -left-1.5 w-4 h-4 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 10)}</span>` : ''}
-            ${isDealer ? `<span title="当前庄家" class="absolute -top-2 -right-1.5 w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
+            ${isLeader ? `<span title="当前领跑" class="absolute -top-2 -left-1.5 w-[18px] h-[18px] rounded-full border flex items-center justify-center shadow-xs" style="background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 10)}</span>` : ''}
+            ${isDealer ? `<span title="当前庄家" class="absolute -top-2 -right-1.5 w-[18px] h-[18px] rounded-full text-[10px] font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
             ${!seat.isVirtual ? `<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2" style="border-color: var(--surface); background: ${isOnline ? 'var(--neg-green)' : 'var(--border-soft)'}"></span>` : ''}
           </div>
           <div class="text-xs font-extrabold truncate max-w-full leading-tight group-hover:underline">${escapeHtml(seat.name)}</div>
-          ${titleObj ? `<div class="scale-90 -my-0.5">${renderTitlePill(titleObj)}</div>` : (posLabel ? `<div class="text-[10px] leading-tight" style="color: var(--ink-muted)">${posLabel}</div>` : '')}
+          ${titleObj ? `<div class="scale-90 -my-0.5">${renderTitlePill(titleObj)}</div>` : (posLabel ? `<div class="text-[10px] font-medium leading-tight" style="color: var(--ink-muted)">${posLabel}</div>` : '')}
         </button>
 
-        <div class="${compact ? 'text-base' : 'text-lg'} font-black num leading-none mt-1 ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+        <div class="seat-score-pill ${compact ? 'text-[15px]' : 'text-[17px]'} font-black leading-tight mt-1 ${flash ? 'score-bump' : ''}" style="color: ${col}; background: ${scoreBg}">${formatSigned(m.score)}</div>
 
         <button type="button" data-give-to="${escapeHtml(seat.id)}"
-          class="btn-give btn-press btn-brand w-full mt-1.5 py-1 rounded-lg text-[11px] font-bold">
+          class="btn-give btn-press btn-brand w-full mt-1.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide">
           给分
         </button>
       </div>
@@ -2079,7 +2080,7 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
     const col = scoreColor(m.score);
     const flash = flashDeltas[selfSeat.id];
     const titleObj = titles[selfSeat.id];
-    let subHtml = `<span class="text-xs" style="color: var(--ink-muted)">${isHost() ? '房主 · ' : ''}点头像改资料/换照片</span>`;
+    let subHtml = `<span class="text-xs" style="color: var(--ink-muted)">${isHost() ? '房主 · ' : ''}点头像换表情包</span>`;
     if (m.streak >= 2) subHtml = `<span class="text-xs font-semibold inline-flex items-center gap-0.5" style="color: var(--amber)">${iconSvg('Flame', 12)} ${m.streak}连收</span>`;
     else if (m.lastDelta !== null) subHtml = `<span class="text-xs num" style="color: var(--ink-muted)">上笔 <strong style="color:${scoreColor(m.lastDelta)}">${formatSigned(m.lastDelta)}</strong></span>`;
 
@@ -2088,9 +2089,9 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
         <button type="button" data-seat-profile="${escapeHtml(selfSeat.id)}" class="btn-seat-profile flex items-center gap-2.5 min-w-0 flex-1 text-left focus:outline-none group">
           <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: var(--brand)">
             <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(selfSeat.avatar)}</div>
-            ${isLeader ? `<span class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 11)}</span>` : ''}
+            ${isLeader ? `<span class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 11)}</span>` : ''}
             ${isDealer ? `<span class="absolute -top-2 -right-1.5 w-5 h-5 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
-            <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-[10px] leading-tight font-bold whitespace-nowrap" style="background: var(--brand); color: var(--brand-ink)">自己</span>
+            <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-[10px] leading-tight font-bold whitespace-nowrap shadow-xs" style="background: var(--brand); color: var(--brand-ink)">自己</span>
           </div>
           <div class="min-w-0 flex-1 space-y-0.5">
             <div class="flex items-center gap-1.5 min-w-0">
@@ -2101,13 +2102,13 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
           </div>
         </button>
 
-        <div class="text-center relative px-1 shrink-0">
-          <div class="text-2xl font-black num leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+        <div class="text-center relative px-1.5 shrink-0">
+          <div class="text-[26px] font-black num leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
           ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
         </div>
 
         <button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''}
-          class="btn-press btn-brand px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1 shrink-0">
+          class="btn-press btn-brand px-3.5 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1 shrink-0">
           ${iconSvg('Layers', 13)}
           <span>批量</span>
         </button>
@@ -2117,30 +2118,30 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
 
   const centerFeltHtml = showPot
     ? `
-      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[116px] space-y-1.5">
-        <div class="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[120px] space-y-1.5">
+        <div class="text-[11px] font-bold text-amber-200 flex items-center gap-1 tracking-wide">
           <span>🪙</span><span>公池锅底</span>
         </div>
-        <div class="text-xl font-black num leading-none text-white">${potBalance} 分</div>
+        <div class="text-xl font-black num leading-none text-white drop-shadow-xs">${potBalance} 分</div>
         <div class="flex items-center justify-center gap-1 flex-wrap pt-0.5">
           ${[1, 2, 5].map((a) => `
-            <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20">+${a}</button>
+            <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25">+${a}</button>
           `).join('')}
         </div>
         <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''}
-          class="btn-press px-3 py-1 rounded-full text-[11px] font-extrabold bg-amber-400 text-slate-950 disabled:opacity-40 shadow-sm">
+          class="btn-press px-3.5 py-1 rounded-full text-[11px] font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 disabled:opacity-40 shadow-sm">
           收锅底
         </button>
       </div>
     `
     : `
-      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[112px] space-y-1.5">
-        <div class="text-xs tracking-[0.25em] opacity-40 font-bold">♠ ♥ ♣ ♦</div>
-        <div class="text-xs font-extrabold tracking-wide text-white/95">${tableCount} 人牌桌</div>
-        <div class="text-[11px] text-white/70 num">第 ${activeRoom.epoch || 1} 轮 · ${seats.length}/${tableCount} 人</div>
+      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[118px] space-y-1.5">
+        <div class="text-[11px] tracking-[0.28em] text-amber-200/75 font-bold">♠ ♥ ♣ ♦</div>
+        <div class="text-[13px] font-extrabold tracking-wide text-white drop-shadow-xs">${tableCount} 人牌桌</div>
+        <div class="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-white/85 border border-white/10 num">第 ${activeRoom.epoch || 1} 轮 · ${seats.length}/${tableCount}</div>
         ${seats.length >= 2 ? `
           <button type="button" id="btn-center-ovt"
-            class="btn-press mt-0.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 inline-flex items-center gap-1">
+            class="btn-press mt-0.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/16 hover:bg-white/25 text-white border border-white/30 inline-flex items-center gap-1 shadow-xs">
             <span>⚔️</span><span>1v3快算</span>
           </button>
         ` : ''}
