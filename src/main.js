@@ -313,13 +313,24 @@ function getSeatName(id) {
 function isHost() { return Boolean(activeRoom && activeRoom.hostId === profile.id); }
 
 async function apiJson(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
-  return data;
+  const { timeoutMs = 10000, ...fetchOpts } = options;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(fetchOpts.headers || {}) },
+      signal: ctrl ? ctrl.signal : undefined,
+      ...fetchOpts
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
+    return data;
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('网络请求超时，请检查信号后重试');
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 // Bridge wrapper for legacy tap/undo chime calls
@@ -457,6 +468,8 @@ function disconnectWs() {
   }
 }
 
+let wsReconnectAttempts = 0;
+
 function connectWs(roomCode) {
   disconnectWs();
   if (!roomCode) return;
@@ -468,6 +481,8 @@ function connectWs(roomCode) {
 
   socket.onopen = () => {
     wsConnected = true;
+    wsReconnectAttempts = 0;
+    requestWakeLock();
     renderApp();
     pingTimer = setInterval(() => {
       if (socket.readyState === 1) {
@@ -556,9 +571,11 @@ function connectWs(roomCode) {
     pingTimer = null;
     if (viewState === 'room' && activeRoomCode === roomCode) {
       renderApp();
+      const delay = Math.min(8000, 1500 * Math.pow(1.6, wsReconnectAttempts));
+      wsReconnectAttempts = Math.min(6, wsReconnectAttempts + 1);
       reconnectTimer = setTimeout(() => {
         if (viewState === 'room' && activeRoomCode === roomCode) connectWs(roomCode);
-      }, 2000);
+      }, Math.round(delay));
     }
   };
 }
@@ -887,14 +904,22 @@ async function resyncActiveRoom(force = false) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && viewState === 'room' && activeRoomCode) {
+    requestWakeLock();
     resyncActiveRoom(false);
   }
 });
 
 window.addEventListener('online', () => {
+  wsReconnectAttempts = 0;
   if (viewState === 'room' && activeRoomCode) {
     resyncActiveRoom(true);
     showToast('网络已恢复，已同步最新分数');
+  }
+});
+
+window.addEventListener('offline', () => {
+  if (viewState === 'room' && activeRoomCode) {
+    showToast('网络已断开，恢复后自动重连同步');
   }
 });
 
@@ -989,6 +1014,7 @@ async function confirmJoinRoom(code, nickname, avatar, claimSeatId = '') {
 
 function leaveToLobby() {
   stopShotClockLocal();
+  releaseWakeLock();
   disconnectWs();
   activeRoom = null;
   lastToolResult = null;
@@ -1021,23 +1047,13 @@ async function requestWakeLock() {
   } catch (_) {}
 }
 
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && activeRoom && viewState === 'room') {
-      requestWakeLock();
-      // Silently resync latest scores right when player switches back from WeChat
-      apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}`)
-        .then((res) => {
-          if (res?.room && activeRoom?.roomCode === res.room.roomCode) {
-            activeRoom = res.room;
-            rememberRoom(activeRoom);
-            renderApp();
-          }
-        })
-        .catch(() => {});
-      if (!wsConnected) connectRoomWs(activeRoom.roomCode);
+function releaseWakeLock() {
+  try {
+    if (wakeLockSentinel) {
+      wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
     }
-  });
+  } catch (_) {}
 }
 
 /**
@@ -1928,6 +1944,16 @@ function renderRoomView(root) {
         ` : ''}
       </div>
 
+      ${!wsConnected && wsReconnectAttempts > 0 ? `
+        <div class="px-3.5 pb-1">
+          <button id="btn-force-resync" type="button" class="btn-press w-full py-1.5 px-3 rounded-xl text-xs font-bold border flex items-center justify-between gap-2"
+            style="background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 38%, transparent); color: var(--amber)">
+            <span>⚠️ 实时连接中断，正在自动重连…</span>
+            <span class="underline shrink-0">立即同步</span>
+          </button>
+        </div>
+      ` : ''}
+
       <!-- SWIPEABLE 3-PAGE ROOM VIEWPORT -->
       <div id="room-swipe-viewport" class="swipe-viewport flex-1">
         <div id="room-swipe-track" class="swipe-track" style="transform: translate3d(-${activeRoomTab * 33.333333}%, 0, 0);">
@@ -2269,6 +2295,16 @@ function renderRoomView(root) {
 
   const feedUndo = document.getElementById('btn-feed-undo');
   if (feedUndo && lastTx) feedUndo.addEventListener('click', () => undoTransfer(lastTx.id));
+
+  const forceResyncBtn = document.getElementById('btn-force-resync');
+  if (forceResyncBtn) {
+    forceResyncBtn.addEventListener('click', () => {
+      wsReconnectAttempts = 0;
+      playSfx('tap');
+      resyncActiveRoom(true);
+      showToast('正在重新连接并同步最新分数…');
+    });
+  }
 
   const addSeatBtn = document.getElementById('btn-add-seat');
   if (addSeatBtn) addSeatBtn.addEventListener('click', openAddSeatSheet);
@@ -3513,22 +3549,29 @@ function openInviteQrSheet() {
   if (!activeRoom) return;
   const shareUrl = getShareUrl(activeRoom.roomCode);
   const qrSrc = `/api/qr?text=${encodeURIComponent(shareUrl)}`;
+  const seatsCount = getSeats().length;
+  const maxSeats = activeRoom.maxSeats || 4;
 
   openSheet(
     '邀请牌友扫码进房',
     `
       <div class="space-y-3.5">
-        <div class="qr-poster rounded-3xl p-5 text-center space-y-3.5 shadow-lg">
-          <div class="space-y-0.5">
-            <div class="text-xs opacity-80">♠ ♥ ♣ ♦ 多人实时联机记分</div>
+        <div class="qr-poster rounded-3xl p-5 text-center space-y-3 shadow-lg">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15">
+              <span>♠ ♥ ♣ ♦</span>
+              <span>当前 ${seatsCount}/${maxSeats} 人已入座</span>
+            </div>
             <div class="text-lg font-extrabold tracking-tight">${escapeHtml(activeRoom.name)}</div>
           </div>
           <div class="inline-block p-3.5 rounded-2xl bg-white shadow-md">
             <img src="${qrSrc}" alt="房间二维码" class="w-44 h-44 block" />
           </div>
           <div class="space-y-0.5">
-            <div class="text-xs opacity-80">8 位房间号</div>
-            <div class="text-2xl font-extrabold tracking-widest num">${escapeHtml(formatCodeSpaced(activeRoom.roomCode))}</div>
+            <div class="text-xs opacity-80">点击下方 8 位房间号即可复制</div>
+            <button type="button" id="btn-qr-code-tap" class="btn-press inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/15 hover:bg-white/25 transition-colors">
+              <span class="text-2xl font-extrabold tracking-widest num">${escapeHtml(formatCodeSpaced(activeRoom.roomCode))}</span>
+            </button>
           </div>
         </div>
         <div class="p-2.5 rounded-xl border text-xs break-all font-mono text-center" style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)">
@@ -3536,11 +3579,17 @@ function openInviteQrSheet() {
         </div>
       </div>
     `,
-    `<button type="button" id="btn-qr-copy" class="btn-press btn-brand w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">${iconSvg('Copy', 14)}<span>复制链接发给微信群</span></button>`
+    `
+      <button type="button" id="btn-qr-copy-code" class="btn-press btn-soft-brand px-4 py-2.5 rounded-xl text-xs font-bold shrink-0">复制房号</button>
+      <button type="button" id="btn-qr-copy" class="btn-press btn-brand flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">${iconSvg('Copy', 14)}<span>复制链接发微信群</span></button>
+    `
   );
 
+  const copyOnlyCode = () => copyText(activeRoom.roomCode, `已复制房间号：${activeRoom.roomCode}`);
+  document.getElementById('btn-qr-code-tap').addEventListener('click', copyOnlyCode);
+  document.getElementById('btn-qr-copy-code').addEventListener('click', copyOnlyCode);
   document.getElementById('btn-qr-copy').addEventListener('click', () => {
-    copyText(`【${activeRoom.name}】房间号：${activeRoom.roomCode}\n点开直接进房同步记分：${shareUrl}`, '已复制房间链接');
+    copyText(`【${activeRoom.name}】房间号：${activeRoom.roomCode}\n点开直接进房同步记分：${shareUrl}`, '已复制微信邀请链接');
   });
 }
 
