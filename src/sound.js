@@ -799,8 +799,8 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
   const tag = tx.tag || '';
   const total = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
 
-  if (tag === '炸弹') playSfx('bomb');
-  else if (tag === '春天' || easterEgg) playSfx('fanfare');
+  if (tag === '炸弹' || tag === '2v2炸弹') playSfx('bomb');
+  else if (tag === '春天' || tag === '2v2双下' || easterEgg) playSfx('fanfare');
   else if (total >= 15 || (items.length === 1 && items[0].fromId === potId)) playSfx('coin');
   else playSfx('chip');
 
@@ -813,6 +813,8 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
       prefix = `${getSeatName(items[0].toId)} 收走锅底 ${items[0].amount} 分，`;
     } else if (items.length > 1 && items.every((x) => x.toId === items[0].toId)) {
       prefix = `${getSeatName(items[0].toId)} 通吃 ${total} 分，`;
+    } else if (items.length === 2 && items[0].toId !== items[1].toId && items[0].fromId !== items[1].fromId) {
+      prefix = `${getSeatName(items[0].toId)} 和 ${getSeatName(items[1].toId)} 搭档获胜，`;
     }
     const bonus =
       pack.id === 'roast'
@@ -1199,8 +1201,36 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
       classic: [`${l} 批量给分，共 ${total} 分`]
     }, pack.id);
     setTimeout(() => speakLine(line), 160);
+  } else if (items.length === 2 && !sameFrom && !sameTo) {
+    const w1 = getSeatName(items[0].toId);
+    const w2 = getSeatName(items[1].toId);
+    const each = items[0].amount === items[1].amount ? items[0].amount : null;
+    const eachTxt = each ? `各赢 ${each} 分` : `共收 ${total} 分`;
+    const isDoubleDown = tag === '2v2双下';
+    const isBomb2v2 = tag === '2v2炸弹';
+    const prefix = isDoubleDown ? '漂亮双下！' : isBomb2v2 ? '炸弹助威！' : '';
+    const line = pickPackLine('tx_2v2', {
+      jianghu: [
+        `${prefix}${w1} 和 ${w2} 默契搭档，联手拿下本局，${eachTxt}！`,
+        `${prefix}最佳拍档！${w1}、${w2} 配合天衣无缝，${eachTxt}！`
+      ],
+      roast: [
+        `${prefix}${w1} 和 ${w2} 俩人把对面按在地上摩擦，每人笑纳 ${each || total} 分！`,
+        `${prefix}这波搭档太默契了，${w1}、${w2} 联手${eachTxt}，对面该反思一下啦！`
+      ],
+      drama: [
+        `${prefix}家人们快看神仙搭档！${w1} 和 ${w2} 联手起飞，${eachTxt}！`,
+        `${prefix}双剑合璧！${w1}、${w2} 直接拿捏全场，${eachTxt}！`
+      ],
+      hype: [
+        `${prefix}完美团队胜利！${w1} 与 ${w2} 强势携手，${eachTxt}！`,
+        `${prefix}二打二巅峰对决落幕！${w1}、${w2} 组合胜出，${eachTxt}！`
+      ],
+      classic: [`${w1} 与 ${w2} 搭档获胜，${eachTxt}`]
+    }, pack.id);
+    setTimeout(() => speakLine(line), 160);
   } else {
-    setTimeout(() => speakLine(`已记录 ${items.length} 笔给分`), 120);
+    setTimeout(() => speakLine(`已记录 ${items.length} 笔给分，共 ${total} 分`), 120);
   }
 }
 

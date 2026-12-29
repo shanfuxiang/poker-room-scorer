@@ -1898,7 +1898,10 @@ function renderRoomView(root) {
                             const sameTo = items.every((x) => x.toId === items[0].toId);
                             if (sameFrom) lineHtml = `<strong>${escapeHtml(getSeatName(items[0].fromId))}</strong> <span style="color: var(--ink-muted)">批量给 ${items.length} 人</span> <strong class="num" style="color:${scoreColor(-tot)}">共 ${tot}分</strong>`;
                             else if (sameTo) lineHtml = `<strong>${escapeHtml(getSeatName(items[0].toId))}</strong> <span style="color: var(--ink-muted)">收 ${items.length} 人</span> <strong class="num" style="color:${scoreColor(tot)}">+${tot}分</strong>`;
-                            else lineHtml = `<span>多人互转 ${items.length} 笔</span>`;
+                            else if (items.length === 2 && !sameFrom && !sameTo) {
+                              const each = items[0].amount === items[1].amount ? items[0].amount : null;
+                              lineHtml = `<strong>${escapeHtml(getSeatName(items[0].toId))} &amp; ${escapeHtml(getSeatName(items[1].toId))}</strong> <span style="color: var(--ink-muted)">搭档胜</span> <strong class="num" style="color:${scoreColor(each || tot)}">${each ? `各+${each}分` : `+${tot}分`}</strong>`;
+                            } else lineHtml = `<span>多人互转 ${items.length} 笔</span>`;
                           }
                           return `
                             <div class="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs">
@@ -2354,6 +2357,38 @@ function buildInlineLedgerHtml() {
     .filter(({ tx }) => !ledgerFilterSeatId || (tx.items || []).some((it) => it.fromId === ledgerFilterSeatId || it.toId === ledgerFilterSeatId))
     .reverse();
 
+  let summaryStripHtml = '';
+  if (ledgerFilterSeatId && transfers.length > 0) {
+    let totalIn = 0;
+    let totalOut = 0;
+    filtered.forEach(({ tx }) => {
+      (tx.items || []).forEach((it) => {
+        const a = Number(it.amount) || 0;
+        if (it.toId === ledgerFilterSeatId) totalIn += a;
+        if (it.fromId === ledgerFilterSeatId) totalOut += a;
+      });
+    });
+    totalIn = round2(totalIn);
+    totalOut = round2(totalOut);
+    const net = round2(totalIn - totalOut);
+    summaryStripHtml = `
+      <div class="grid grid-cols-3 gap-2 p-2.5 rounded-xl border text-center" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+        <div>
+          <div class="text-[11px]" style="color: var(--ink-muted)">净得分</div>
+          <div class="text-sm font-black num" style="color:${scoreColor(net)}">${formatSigned(net)}</div>
+        </div>
+        <div>
+          <div class="text-[11px]" style="color: var(--ink-muted)">累计收分</div>
+          <div class="text-sm font-extrabold num" style="color: var(--pos-red)">+${totalIn}</div>
+        </div>
+        <div>
+          <div class="text-[11px]" style="color: var(--ink-muted)">累计出分 (${filtered.length}笔)</div>
+          <div class="text-sm font-extrabold num" style="color: var(--neg-green)">-${totalOut}</div>
+        </div>
+      </div>
+    `;
+  }
+
   return `
     <div class="card-surface rounded-2xl p-3.5 space-y-3">
       <div class="flex items-center justify-between gap-2" data-no-swipe>
@@ -2370,6 +2405,7 @@ function buildInlineLedgerHtml() {
           <button type="button" id="btn-il-csv" class="btn-press px-2 py-1 rounded-lg text-xs font-semibold border" style="border-color: var(--border-soft); background: var(--surface-subtle)">CSV</button>
         </div>
       </div>
+      ${summaryStripHtml}
 
       ${filtered.length === 0
         ? `<div class="text-center py-10 text-xs" style="color: var(--ink-muted)">暂无给分流水 · 右滑即可返回牌桌</div>`
@@ -2756,8 +2792,10 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
 // ============================================================
 function openToolsSheet() {
   let pickedPrompt = ROULETTE_PROMPTS[0];
+  let customPrompt = '';
 
   const render = () => {
+    const activePrompt = customPrompt.trim() || pickedPrompt;
     openSheet(
       '牌桌玩法盒（全桌同步）',
       `
@@ -2771,13 +2809,20 @@ function openToolsSheet() {
               <span>全桌命运大转盘（随机点名）</span>
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
-              ${ROULETTE_PROMPTS.map((pr) => `
-                <button type="button" data-rprompt="${escapeHtml(pr)}" class="btn-rprompt btn-press px-2.5 py-1 rounded-full text-xs font-semibold border"
-                  style="${pickedPrompt === pr ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft); color: var(--ink-muted)'}">${escapeHtml(pr)}</button>
-              `).join('')}
+              ${ROULETTE_PROMPTS.map((pr) => {
+                const isSel = !customPrompt.trim() && pickedPrompt === pr;
+                return `
+                  <button type="button" data-rprompt="${escapeHtml(pr)}" class="btn-rprompt btn-press px-2.5 py-1 rounded-full text-xs font-semibold border"
+                    style="${isSel ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft); color: var(--ink-muted)'}">${escapeHtml(pr)}</button>
+                `;
+              }).join('')}
             </div>
+            <input id="inp-custom-roulette" type="text" maxlength="20" value="${escapeHtml(customPrompt)}"
+              placeholder="或自定义题目，如：谁去拿外卖、谁请夜宵…"
+              class="w-full px-3 py-2 rounded-xl text-xs font-semibold border focus:outline-none"
+              style="background: var(--surface); border-color: ${customPrompt.trim() ? 'var(--brand)' : 'var(--border-soft)'}; color: var(--ink)" />
             <button type="button" id="btn-run-roulette" class="btn-press btn-brand w-full py-2.5 rounded-xl text-xs font-bold">
-              🎡 开始转盘：${escapeHtml(pickedPrompt)}
+              🎡 开始转盘：<span id="roulette-btn-label">${escapeHtml(activePrompt)}</span>
             </button>
           </div>
 
@@ -2828,11 +2873,20 @@ function openToolsSheet() {
     );
 
     document.querySelectorAll('.btn-rprompt').forEach((b) => {
-      b.addEventListener('click', () => { pickedPrompt = b.dataset.rprompt; playSfx('tap'); render(); });
+      b.addEventListener('click', () => { pickedPrompt = b.dataset.rprompt; customPrompt = ''; playSfx('tap'); render(); });
     });
+    const customInp = document.getElementById('inp-custom-roulette');
+    if (customInp) {
+      customInp.addEventListener('input', () => {
+        customPrompt = customInp.value;
+        const lbl = document.getElementById('roulette-btn-label');
+        if (lbl) lbl.textContent = customPrompt.trim() || pickedPrompt;
+      });
+    }
     document.getElementById('btn-run-roulette').addEventListener('click', () => {
+      const promptToUse = customPrompt.trim() || pickedPrompt;
       closeSheet();
-      runRoomTool('roulette', { prompt: pickedPrompt });
+      runRoomTool('roulette', { prompt: promptToUse });
     });
     document.getElementById('btn-draw-assign').addEventListener('click', () => runRoomTool('draw_dealer', { assignDealer: true }));
     document.getElementById('btn-roll-1').addEventListener('click', () => runRoomTool('roll_dice', { count: 1 }));
@@ -2984,6 +3038,7 @@ function openSingleGiveSheet(fromId, toId) {
   let submitting = false;
   const savedLast = getSavedLastAmt();
   const presets = [1, 2, 5, 10];
+  const tapHaptic = () => { try { navigator.vibrate?.(8); } catch (_) {} };
 
   const renderBody = () => {
     const seats = getSeats();
@@ -2995,13 +3050,22 @@ function openSingleGiveSheet(fromId, toId) {
     const toCur = round2(scores[curTo] || 0);
     const numVal = round2(Number(rawVal) || 0);
     const showLastChip = savedLast > 0 && !presets.includes(savedLast);
+    const isSelfGiving = curFrom === profile.id;
+    const isSelfReceiving = curTo === profile.id;
+    const sheetTitle = isSelfGiving
+      ? `给 ${toP.name} 分`
+      : isSelfReceiving
+      ? `收 ${fromP.name} 分`
+      : `代记：${fromP.name} → ${toP.name}`;
+    const actionVerb = isSelfGiving ? '给' : isSelfReceiving ? '收' : '记';
+    const dirLabel = isSelfReceiving ? '收分' : '给分';
 
     openSheet(
-      '单人给分',
+      sheetTitle,
       `
         <div class="space-y-3">
           <!-- 1. Clickable From -> To Pill (点任一玩家可快速换人，支持代记任意两人) -->
-          <div class="px-2.5 py-2 rounded-2xl border flex items-center justify-between gap-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+          <div class="px-2.5 py-2 rounded-2xl border flex items-center justify-between gap-1.5" style="background: var(--surface-subtle); border-color: ${isSelfReceiving ? 'color-mix(in srgb, var(--pos-red) 35%, var(--border-soft))' : 'var(--border-soft)'}">
             <button type="button" id="btn-pick-from" title="点我切换出分玩家"
               class="btn-press flex items-center gap-2 min-w-0 flex-1 text-left p-1 rounded-xl border transition-colors"
               style="${pickSide === 'from' ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: transparent'}">
@@ -3014,10 +3078,13 @@ function openSingleGiveSheet(fromId, toId) {
               </div>
             </button>
 
-            <button type="button" id="btn-swap-dir" title="互换出分/收分方向"
-              class="btn-press btn-soft-brand px-2.5 py-1 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1">
-              <span>给</span>
-              ${iconSvg('ArrowLeftRight', 12)}
+            <button type="button" id="btn-swap-dir" title="点我互换出分/收分方向"
+              class="btn-press px-2.5 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 border"
+              style="${isSelfReceiving
+                ? 'background: var(--pos-red-soft); color: var(--pos-red); border-color: color-mix(in srgb, var(--pos-red) 32%, transparent)'
+                : 'background: var(--brand-soft); color: var(--brand); border-color: color-mix(in srgb, var(--brand) 28%, transparent)'}">
+              <span>${dirLabel}</span>
+              ${iconSvg('ArrowLeftRight', 11)}
             </button>
 
             <button type="button" id="btn-pick-to" title="点我切换收分玩家"
@@ -3035,7 +3102,7 @@ function openSingleGiveSheet(fromId, toId) {
 
           ${pickSide ? `
             <div class="p-2 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--brand) 30%, var(--border-soft))">
-              <div class="text-[11px] font-bold px-1" style="color: var(--brand)">选择${pickSide === 'from' ? '出分方' : '收分方'}：</div>
+              <div class="text-[11px] font-bold px-1" style="color: var(--brand)">选择${pickSide === 'from' ? '出分方（扣分）' : '收分方（加分）'}：</div>
               <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 ${seats.map((s) => {
                   const isCur = (pickSide === 'from' ? curFrom : curTo) === s.id;
@@ -3053,9 +3120,9 @@ function openSingleGiveSheet(fromId, toId) {
           ` : ''}
 
           <!-- 2. Hero Score Display (no native keyboard popup!) -->
-          <div class="px-4 py-3 rounded-2xl border-2 text-center relative" style="border-color: var(--brand); background: var(--surface)">
+          <div class="px-4 py-3 rounded-2xl border-2 text-center relative" style="border-color: ${isSelfReceiving ? 'var(--pos-red)' : 'var(--brand)'}; background: var(--surface)">
             <div class="flex items-baseline justify-center gap-1.5">
-              <span id="give-amount-display" class="text-4xl font-black num tracking-tight leading-none" style="color: ${numVal > 0 ? 'var(--ink)' : 'var(--ink-muted)'}">
+              <span id="give-amount-display" class="text-4xl font-black num tracking-tight leading-none" style="color: ${numVal > 0 ? (isSelfReceiving ? 'var(--pos-red)' : 'var(--ink)') : 'var(--ink-muted)'}">
                 ${rawVal ? escapeHtml(rawVal) : '0'}
               </span>
               <span class="text-sm font-bold" style="color: var(--ink-muted)">分</span>
@@ -3107,9 +3174,9 @@ function openSingleGiveSheet(fromId, toId) {
             <button type="button" data-key="5" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">5</button>
             <button type="button" data-key="6" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">6</button>
             <button type="button" id="btn-confirm-give" ${numVal <= 0 || submitting ? 'disabled' : ''}
-              class="btn-press btn-brand row-span-3 rounded-2xl text-sm font-extrabold flex flex-col items-center justify-center gap-1">
+              class="btn-press btn-brand row-span-3 rounded-2xl text-sm font-extrabold flex flex-col items-center justify-center gap-1 px-1">
               ${iconSvg('Send', 16)}
-              <span>${submitting ? '…' : '确认'}</span>
+              <span id="confirm-give-label" class="leading-tight text-center">${submitting ? '提交中' : numVal > 0 ? `确认${actionVerb}\n${numVal}分` : `确认${actionVerb}分`}</span>
             </button>
 
             <button type="button" data-key="7" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">7</button>
@@ -3127,6 +3194,7 @@ function openSingleGiveSheet(fromId, toId) {
 
     const dispEl = document.getElementById('give-amount-display');
     const confirmBtn = document.getElementById('btn-confirm-give');
+    const confirmLbl = document.getElementById('confirm-give-label');
     const fromBalEl = document.getElementById('preview-from-bal');
     const toBalEl = document.getElementById('preview-to-bal');
 
@@ -3134,20 +3202,23 @@ function openSingleGiveSheet(fromId, toId) {
       const v = round2(Number(rawVal) || 0);
       if (dispEl) {
         dispEl.textContent = rawVal || '0';
-        dispEl.style.color = v > 0 ? 'var(--ink)' : 'var(--ink-muted)';
+        dispEl.style.color = v > 0 ? (isSelfReceiving ? 'var(--pos-red)' : 'var(--ink)') : 'var(--ink-muted)';
       }
       if (confirmBtn) confirmBtn.disabled = !(v > 0) || submitting;
+      if (confirmLbl) confirmLbl.textContent = submitting ? '提交中' : v > 0 ? `确认${actionVerb}${v}分` : `确认${actionVerb}分`;
       if (fromBalEl) fromBalEl.innerHTML = `${formatSigned(fromCur)}${v > 0 ? ` → <strong style="color:${scoreColor(fromCur - v)}">${formatSigned(fromCur - v)}</strong>` : ''}`;
       if (toBalEl) toBalEl.innerHTML = `${formatSigned(toCur)}${v > 0 ? ` → <strong style="color:${scoreColor(toCur + v)}">${formatSigned(toCur + v)}</strong>` : ''}`;
     };
 
     document.getElementById('btn-pick-from').addEventListener('click', () => {
       pickSide = pickSide === 'from' ? null : 'from';
+      tapHaptic();
       playSfx('tap');
       renderBody();
     });
     document.getElementById('btn-pick-to').addEventListener('click', () => {
       pickSide = pickSide === 'to' ? null : 'to';
+      tapHaptic();
       playSfx('tap');
       renderBody();
     });
@@ -3162,6 +3233,7 @@ function openSingleGiveSheet(fromId, toId) {
           else curTo = picked;
         }
         pickSide = null;
+        tapHaptic();
         playSfx('tap');
         renderBody();
       });
@@ -3171,19 +3243,20 @@ function openSingleGiveSheet(fromId, toId) {
     if (useLastBtn) {
       useLastBtn.addEventListener('click', () => {
         rawVal = String(savedLast);
+        tapHaptic();
         playSfx('tap');
         syncDisplay();
       });
     }
 
-    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; pickSide = null; playSfx('tap'); renderBody(); });
-    document.getElementById('btn-toggle-gtags').addEventListener('click', () => { showTags = !showTags; playSfx('tap'); renderBody(); });
+    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; pickSide = null; tapHaptic(); playSfx('tap'); renderBody(); });
+    document.getElementById('btn-toggle-gtags').addEventListener('click', () => { showTags = !showTags; tapHaptic(); playSfx('tap'); renderBody(); });
     document.querySelectorAll('.btn-preset').forEach((btn) => {
-      btn.addEventListener('click', () => { rawVal = String(round2((Number(rawVal) || 0) + Number(btn.dataset.preset))); playSfx('tap'); syncDisplay(); });
+      btn.addEventListener('click', () => { rawVal = String(round2((Number(rawVal) || 0) + Number(btn.dataset.preset))); tapHaptic(); playSfx('tap'); syncDisplay(); });
     });
     document.getElementById('btn-double-val').addEventListener('click', () => {
       const cur = round2(Number(rawVal) || 0);
-      if (cur > 0) { rawVal = String(round2(cur * 2)); playSfx('tap'); syncDisplay(); }
+      if (cur > 0) { rawVal = String(round2(cur * 2)); tapHaptic(); playSfx('tap'); syncDisplay(); }
     });
     document.querySelectorAll('.btn-key').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3195,6 +3268,7 @@ function openSingleGiveSheet(fromId, toId) {
           if (rawVal === '0' && k === '0') rawVal = '0';
           else if (rawVal.length < 7) rawVal = rawVal === '0' ? k : rawVal + k;
         }
+        tapHaptic();
         playSfx('tap');
         syncDisplay();
       });
@@ -3203,6 +3277,7 @@ function openSingleGiveSheet(fromId, toId) {
       btn.addEventListener('click', () => {
         selectedTag = selectedTag === btn.dataset.gTag ? '' : btn.dataset.gTag;
         showTags = false;
+        tapHaptic();
         playSfx('tap');
         renderBody();
       });
@@ -3212,6 +3287,7 @@ function openSingleGiveSheet(fromId, toId) {
       const val = round2(Number(rawVal) || 0);
       if (val <= 0 || submitting) return;
       submitting = true;
+      tapHaptic();
       syncDisplay();
       const ok = await submitTransfer([{ fromId: curFrom, toId: curTo, amount: val }], selectedTag);
       submitting = false;
@@ -3228,8 +3304,11 @@ function openSingleGiveSheet(fromId, toId) {
 // CLEAN, SPACIOUS BATCH & 1v3 SHEET
 // ============================================================
 function openBatchGiveSheet(initialMode) {
-  let mode = initialMode || 'give'; // give | collect | ovt
   const seats = getSeats();
+  const has2v2 = seats.length === 4;
+  let mode = initialMode || 'give'; // give | collect | ovt | team2v2
+  let batchDir = mode === 'collect' ? 'collect' : 'give';
+  if (has2v2 && (mode === 'give' || mode === 'collect')) mode = 'batch';
   const others = seats.filter((s) => s.id !== profile.id);
   const amounts = {};
   others.forEach((s) => { amounts[s.id] = ''; });
@@ -3244,22 +3323,166 @@ function openBatchGiveSheet(initialMode) {
   let ovtBombs = 0;
   let ovtSpring = false;
 
+  // 2v2 partner quick calc state (for 4-player games: default opposite seats as partners!)
+  const selfIdx = Math.max(0, seats.findIndex((s) => s.id === profile.id));
+  let teamWinners = has2v2 ? [seats[selfIdx].id, seats[(selfIdx + 2) % 4].id] : [];
+  let teamBase = getSavedOvtBase();
+  let teamBombs = 0;
+  let teamDoubleDown = false;
+
   const renderBody = () => {
     const selfP = getSeat(profile.id);
     if (!selfP) { closeSheet(); return; }
     const scores = computeScores();
     const selfCur = round2(scores[profile.id] || 0);
 
-    const tabsHtml = `
-      <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-        <button type="button" data-bmode="give" class="btn-bmode py-2 rounded-xl font-bold"
-          style="${mode === 'give' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">我给多人</button>
-        <button type="button" data-bmode="collect" class="btn-bmode py-2 rounded-xl font-bold"
-          style="${mode === 'collect' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">多人给我</button>
-        <button type="button" data-bmode="ovt" class="btn-bmode py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1"
-          style="${mode === 'ovt' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Swords', 13)}<span>1v3快算</span></button>
-      </div>
-    `;
+    const tabsHtml = has2v2
+      ? `
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+          <button type="button" data-bmode="batch" class="btn-bmode py-2 rounded-xl font-bold"
+            style="${mode === 'batch' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">批量记分</button>
+          <button type="button" data-bmode="ovt" class="btn-bmode py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1"
+            style="${mode === 'ovt' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Swords', 13)}<span>1v3快算</span></button>
+          <button type="button" data-bmode="team2v2" class="btn-bmode py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1"
+            style="${mode === 'team2v2' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}"><span>🤝</span><span>2v2搭档</span></button>
+        </div>
+      `
+      : `
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+          <button type="button" data-bmode="give" class="btn-bmode py-2 rounded-xl font-bold"
+            style="${mode === 'give' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">我给多人</button>
+          <button type="button" data-bmode="collect" class="btn-bmode py-2 rounded-xl font-bold"
+            style="${mode === 'collect' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">多人给我</button>
+          <button type="button" data-bmode="ovt" class="btn-bmode py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1"
+            style="${mode === 'ovt' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Swords', 13)}<span>1v3快算</span></button>
+        </div>
+      `;
+
+    if (mode === 'team2v2' && has2v2) {
+      const winnerSet = new Set(teamWinners);
+      const teamLosers = seats.filter((s) => !winnerSet.has(s.id)).map((s) => s.id);
+      const mult = Math.pow(2, teamBombs) * (teamDoubleDown ? 2 : 1);
+      const unit = round2(Math.max(0, Number(teamBase) || 0) * mult);
+
+      openSheet(
+        '2v2 搭档快算（双扣/掼蛋/升级）',
+        `
+          <div class="space-y-3.5">
+            ${tabsHtml}
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-semibold" style="color: var(--ink-muted)">点选 2 位本局赢家（默认对家搭档）</span>
+                <button type="button" id="btn-2v2-flip" class="btn-press btn-soft-brand px-2.5 py-1 rounded-full text-[11px] font-bold">⇄ 互换胜负</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                ${seats.map((s) => {
+                  const isW = winnerSet.has(s.id);
+                  return `
+                    <button type="button" data-t2v2-seat="${escapeHtml(s.id)}" class="btn-t2v2-seat btn-press p-2.5 rounded-xl border-2 flex items-center justify-between gap-2 text-left"
+                      style="${isW ? 'border-color: var(--pos-red); background: var(--pos-red-soft)' : 'border-color: var(--border-soft); background: var(--surface-subtle)'}">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-lg overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</div>
+                        <div class="min-w-0">
+                          <div class="text-xs font-bold truncate">${escapeHtml(s.name)}</div>
+                          <div class="text-[10px] font-semibold" style="color:${isW ? 'var(--pos-red)' : 'var(--ink-muted)'}">${isW ? '胜方搭档' : '负方搭档'}</div>
+                        </div>
+                      </div>
+                      <span class="text-xs font-extrabold num shrink-0" style="color:${scoreColor(isW ? unit : -unit)}">${formatSigned(isW ? unit : -unit)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl border space-y-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-semibold shrink-0" style="color: var(--ink-muted)">底分</span>
+                <div class="flex items-center gap-1 flex-wrap justify-end">
+                  ${[1, 2, 5, 10].map((b) => `
+                    <button type="button" data-t2v2-base="${b}" class="btn-t2v2-base btn-press w-8 py-1 rounded-lg font-bold border"
+                      style="${Number(teamBase) === b ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft)'}">${b}</button>
+                  `).join('')}
+                  <input id="inp-t2v2-base" type="number" inputmode="decimal" step="any" min="0" value="${escapeHtml(String(teamBase))}"
+                    class="w-14 py-1 px-1.5 rounded-lg text-center font-extrabold num border focus:outline-none"
+                    style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)" aria-label="自定义底分" />
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 text-xs pt-2.5 border-t" style="border-color: var(--border-soft)">
+                <div class="inline-flex items-center gap-2">
+                  <span class="font-semibold" style="color: var(--ink-muted)">💣 炸弹</span>
+                  <button type="button" id="btn-t2v2-bminus" class="btn-press w-7 h-7 rounded-lg border font-bold flex items-center justify-center" style="background: var(--surface); border-color: var(--border-soft)">${iconSvg('Minus', 13)}</button>
+                  <span class="font-extrabold text-sm num min-w-[18px] text-center">${teamBombs}</span>
+                  <button type="button" id="btn-t2v2-bplus" class="btn-press w-7 h-7 rounded-lg border font-bold flex items-center justify-center" style="background: var(--surface); border-color: var(--border-soft)">${iconSvg('Plus', 13)}</button>
+                </div>
+                <button type="button" id="btn-t2v2-dd" class="btn-press px-3 py-1.5 rounded-xl font-bold border"
+                  style="${teamDoubleDown ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft)'}">🏆 双下 ×2</button>
+              </div>
+            </div>
+          </div>
+        `,
+        `
+          <div class="mr-auto text-xs">
+            <span style="color: var(--ink-muted)">×${mult} 倍 · 胜方每人</span>
+            <strong class="text-sm num ml-1" style="color:${scoreColor(unit)}">+${unit} 分</strong>
+          </div>
+          <button type="button" id="btn-t2v2-submit" ${unit <= 0 || submitting || teamWinners.length !== 2 ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2.5 rounded-xl text-xs font-bold">
+            ${submitting ? '提交中…' : '一键记分'}
+          </button>
+        `
+      );
+
+      document.querySelectorAll('.btn-bmode').forEach((b) => {
+        b.addEventListener('click', () => { mode = b.dataset.bmode; playSfx('tap'); renderBody(); });
+      });
+      document.getElementById('btn-2v2-flip').addEventListener('click', () => {
+        teamWinners = teamLosers.slice(0, 2);
+        playSfx('tap');
+        renderBody();
+      });
+      document.querySelectorAll('.btn-t2v2-seat').forEach((b) => {
+        b.addEventListener('click', () => {
+          const sid = b.dataset.t2v2Seat;
+          if (!teamWinners.includes(sid)) {
+            teamWinners = [teamWinners[1] || teamWinners[0], sid].filter(Boolean);
+            playSfx('tap');
+            renderBody();
+          }
+        });
+      });
+      document.querySelectorAll('.btn-t2v2-base').forEach((b) => {
+        b.addEventListener('click', () => {
+          teamBase = Number(b.dataset.t2v2Base);
+          safeSet(OVT_BASE_KEY, String(teamBase));
+          playSfx('tap');
+          renderBody();
+        });
+      });
+      document.getElementById('inp-t2v2-base').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        teamBase = Number.isFinite(v) && v >= 0 ? v : 0;
+        if (teamBase > 0) safeSet(OVT_BASE_KEY, String(teamBase));
+      });
+      document.getElementById('inp-t2v2-base').addEventListener('change', () => renderBody());
+      document.getElementById('btn-t2v2-bminus').addEventListener('click', () => { teamBombs = Math.max(0, teamBombs - 1); playSfx('tap'); renderBody(); });
+      document.getElementById('btn-t2v2-bplus').addEventListener('click', () => { teamBombs = Math.min(8, teamBombs + 1); playSfx('tap'); renderBody(); });
+      document.getElementById('btn-t2v2-dd').addEventListener('click', () => { teamDoubleDown = !teamDoubleDown; playSfx('tap'); renderBody(); });
+      document.getElementById('btn-t2v2-submit').addEventListener('click', async () => {
+        const finalUnit = round2(Math.max(0, Number(teamBase) || 0) * mult);
+        if (finalUnit <= 0 || submitting || teamWinners.length !== 2 || teamLosers.length !== 2) return;
+        const items = [
+          { fromId: teamLosers[0], toId: teamWinners[0], amount: finalUnit },
+          { fromId: teamLosers[1], toId: teamWinners[1], amount: finalUnit }
+        ];
+        const autoTag = teamDoubleDown ? '2v2双下' : teamBombs > 0 ? '2v2炸弹' : '2v2';
+        submitting = true;
+        renderBody();
+        const ok = await submitTransfer(items, autoTag);
+        submitting = false;
+        if (ok) closeSheet();
+        else renderBody();
+      });
+      return;
+    }
 
     if (mode === 'ovt') {
       const othersOfLL = seats.filter((s) => s.id !== ovtLandlordId);
@@ -3301,12 +3524,15 @@ function openBatchGiveSheet(initialMode) {
 
             <div class="p-3.5 rounded-2xl border space-y-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
               <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-semibold" style="color: var(--ink-muted)">底分</span>
-                <div class="flex items-center gap-1.5">
-                  ${[1, 2, 3, 5, 10].map((b) => `
-                    <button type="button" data-ovt-base="${b}" class="btn-ovt-base btn-press w-9 py-1 rounded-lg font-bold border"
+                <span class="font-semibold shrink-0" style="color: var(--ink-muted)">底分</span>
+                <div class="flex items-center gap-1 flex-wrap justify-end">
+                  ${[1, 2, 5, 10].map((b) => `
+                    <button type="button" data-ovt-base="${b}" class="btn-ovt-base btn-press w-8 py-1 rounded-lg font-bold border"
                       style="${Number(ovtBase) === b ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft)'}">${b}</button>
                   `).join('')}
+                  <input id="inp-ovt-base" type="number" inputmode="decimal" step="any" min="0" value="${escapeHtml(String(ovtBase))}"
+                    class="w-14 py-1 px-1.5 rounded-lg text-center font-extrabold num border focus:outline-none"
+                    style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)" aria-label="自定义底分" />
                 </div>
               </div>
               <div class="flex items-center justify-between gap-2 text-xs pt-2.5 border-t" style="border-color: var(--border-soft)">
@@ -3350,15 +3576,22 @@ function openBatchGiveSheet(initialMode) {
           renderBody();
         });
       });
+      document.getElementById('inp-ovt-base').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        ovtBase = Number.isFinite(v) && v >= 0 ? v : 0;
+        if (ovtBase > 0) safeSet(OVT_BASE_KEY, String(ovtBase));
+      });
+      document.getElementById('inp-ovt-base').addEventListener('change', () => renderBody());
       document.getElementById('btn-ovt-bminus').addEventListener('click', () => { ovtBombs = Math.max(0, ovtBombs - 1); playSfx('tap'); renderBody(); });
       document.getElementById('btn-ovt-bplus').addEventListener('click', () => { ovtBombs = Math.min(8, ovtBombs + 1); playSfx('tap'); renderBody(); });
       document.getElementById('btn-ovt-spring').addEventListener('click', () => { ovtSpring = !ovtSpring; playSfx('tap'); renderBody(); });
       document.getElementById('btn-ovt-submit').addEventListener('click', async () => {
-        if (unit <= 0 || submitting) return;
+        const finalUnit = round2(Math.max(0, Number(ovtBase) || 0) * mult);
+        if (finalUnit <= 0 || submitting) return;
         const items = othersOfLL.map((f) =>
           ovtLandlordWins
-            ? { fromId: f.id, toId: ovtLandlordId, amount: unit }
-            : { fromId: ovtLandlordId, toId: f.id, amount: unit }
+            ? { fromId: f.id, toId: ovtLandlordId, amount: finalUnit }
+            : { fromId: ovtLandlordId, toId: f.id, amount: finalUnit }
         );
         const autoTag = ovtSpring ? '春天' : ovtBombs > 0 ? '炸弹' : '';
         submitting = true;
@@ -3372,7 +3605,7 @@ function openBatchGiveSheet(initialMode) {
     }
 
     const total = round2(others.reduce((sum, p) => sum + Math.max(0, round2(Number(amounts[p.id]) || 0)), 0));
-    const isGive = mode === 'give';
+    const isGive = has2v2 ? batchDir === 'give' : mode === 'give';
     const selfAfter = round2(selfCur + (isGive ? -total : total));
 
     openSheet(
@@ -3380,6 +3613,15 @@ function openBatchGiveSheet(initialMode) {
       `
         <div class="space-y-3.5">
           ${tabsHtml}
+
+          ${has2v2 ? `
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+              <button type="button" data-bdir="give" class="btn-bdir btn-press py-2 rounded-xl font-bold border-2"
+                style="${isGive ? 'border-color: var(--brand); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">↗ 我给多人（出分）</button>
+              <button type="button" data-bdir="collect" class="btn-bdir btn-press py-2 rounded-xl font-bold border-2"
+                style="${!isGive ? 'border-color: var(--pos-red); background: var(--pos-red-soft); color: var(--pos-red)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">↙ 多人给我（收分）</button>
+            </div>
+          ` : ''}
 
           <!-- Clean One-Line Uniform Quick-Fill -->
           <div class="flex items-center justify-between gap-2 text-xs">
@@ -3466,6 +3708,9 @@ function openBatchGiveSheet(initialMode) {
 
     document.querySelectorAll('.btn-bmode').forEach((b) => {
       b.addEventListener('click', () => { mode = b.dataset.bmode; playSfx('tap'); renderBody(); });
+    });
+    document.querySelectorAll('.btn-bdir').forEach((b) => {
+      b.addEventListener('click', () => { batchDir = b.dataset.bdir; playSfx('tap'); renderBody(); });
     });
     document.querySelectorAll('.btn-uni').forEach((b) => {
       b.addEventListener('click', () => { others.forEach((p) => { amounts[p.id] = b.dataset.uni; }); playSfx('tap'); renderBody(); });
