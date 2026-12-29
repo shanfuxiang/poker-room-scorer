@@ -819,16 +819,118 @@ function leaveToLobby() {
   renderApp();
 }
 
+const LAST_AMT_KEY = 'poker_cn_last_amt_v1';
+const OVT_BASE_KEY = 'poker_cn_ovt_base_v1';
+let lastTransferSubmitAt = 0;
+let wakeLockSentinel = null;
+
+function getSavedLastAmt() {
+  const v = Number(safeGet(LAST_AMT_KEY));
+  return Number.isFinite(v) && v > 0 && v <= 9999 ? round2(v) : 0;
+}
+
+function getSavedOvtBase() {
+  const v = Number(safeGet(OVT_BASE_KEY));
+  return Number.isFinite(v) && v > 0 && v <= 999 ? round2(v) : 2;
+}
+
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLockSentinel) {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+    }
+  } catch (_) {}
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && activeRoom && viewState === 'room') {
+      requestWakeLock();
+      // Silently resync latest scores right when player switches back from WeChat
+      apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}`)
+        .then((res) => {
+          if (res?.room && activeRoom?.roomCode === res.room.roomCode) {
+            activeRoom = res.room;
+            rememberRoom(activeRoom);
+            renderApp();
+          }
+        })
+        .catch(() => {});
+      if (!wsConnected) connectRoomWs(activeRoom.roomCode);
+    }
+  });
+}
+
+/**
+ * Computes direct head-to-head net balance between seatA and seatB:
+ * positive means seatA has net won from seatB; negative means seatA has net given to seatB.
+ */
+function computeHeadToHead(seatA, seatB) {
+  let net = 0;
+  let hands = 0;
+  for (const tx of activeRoom?.transfers || []) {
+    let touched = false;
+    for (const it of tx.items || []) {
+      const amt = Number(it.amount || 0);
+      if (it.fromId === seatB && it.toId === seatA) { net += amt; touched = true; }
+      else if (it.fromId === seatA && it.toId === seatB) { net -= amt; touched = true; }
+    }
+    if (touched) hands += 1;
+  }
+  return { net: round2(net), hands };
+}
+
 async function submitTransfer(items, tag) {
   if (!activeRoom) return false;
+  const now = Date.now();
+  if (now - lastTransferSubmitAt < 450) return false;
+  lastTransferSubmitAt = now;
   try {
-    await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers`, {
+    const res = await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers`, {
       method: 'POST',
       body: JSON.stringify({ createdBy: profile.id, items, tag })
     });
+    requestWakeLock();
+    if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+      safeSet(LAST_AMT_KEY, String(items[0].amount));
+    }
+    const txId = res?.transfer?.id;
+    let summary = '已记分';
+    if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+      summary = `${getSeatName(items[0].fromId)} → ${getSeatName(items[0].toId)} ${items[0].amount}分`;
+    } else if (items.length > 1) {
+      const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
+      summary = `已记 ${items.length} 笔（共 ${tot} 分）`;
+    }
+    if (txId) {
+      showToast(summary, {
+        actionLabel: '撤回',
+        duration: 4200,
+        onAction: () => undoTransfer(txId)
+      });
+    }
     return true;
   } catch (err) {
     showToast(err.message || '记分失败');
+    return false;
+  }
+}
+
+async function reorderSeats(orderIds) {
+  if (!activeRoom) return false;
+  try {
+    const res = await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/seats/reorder`, {
+      method: 'PATCH',
+      body: JSON.stringify({ actorId: profile.id, order: orderIds })
+    });
+    if (res?.room) {
+      activeRoom = res.room;
+      renderApp();
+    }
+    return true;
+  } catch (err) {
+    showToast(err.message || '调整顺序失败');
     return false;
   }
 }
@@ -972,13 +1074,30 @@ function ensureOverlayDom() {
   }, { passive: true });
 }
 
-function showToast(msg) {
+function showToast(msg, opts = {}) {
   ensureOverlayDom();
   const el = document.getElementById('toast');
-  el.textContent = msg;
+  el.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+  if (opts?.actionLabel && typeof opts.onAction === 'function') {
+    el.classList.add('inline-flex', 'items-center', 'gap-2.5');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = opts.actionLabel;
+    btn.className = 'px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-400 text-slate-950 active:scale-95 transition-transform';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      el.classList.add('hidden');
+      clearTimeout(toastTimer);
+      opts.onAction();
+    });
+    el.appendChild(btn);
+  }
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), opts?.duration || 2400);
 }
 
 function openSheet(title, bodyHtml, footerHtml) {
@@ -1545,7 +1664,7 @@ function renderRoomView(root) {
 
       <!-- COMPACT ACTION & VOICE TOOLBAR -->
       <div class="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2" data-no-swipe>
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x py-0.5 pr-4 flex-1 min-w-0">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0">
           <button id="btn-layout-toggle" type="button" title="切换围坐牌桌 / 列表模式"
             class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
             <span>${layoutMode === 'table' ? '🪑 围坐' : '☰ 列表'}</span>
@@ -1553,18 +1672,20 @@ function renderRoomView(root) {
           <button id="btn-tools-sheet" type="button"
             class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
             <span style="color: var(--amber)">${iconSvg('Dices', 13)}</span>
-            <span>抽庄/骰子/转盘</span>
+            <span>玩法盒</span>
           </button>
           <button id="btn-voice-pack" type="button" title="切换语音包与音效"
             class="toolbar-chip-accent btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0">
             <span>${getVoicePack().emoji}</span>
             <span>${escapeHtml(getVoicePack().badge)}语音</span>
           </button>
-          <button id="btn-add-seat" type="button"
-            class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
-            <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
-            <span>加人</span>
-          </button>
+          ${seats.length < (activeRoom.maxSeats || 4) ? `
+            <button id="btn-add-seat" type="button"
+              class="toolbar-chip btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold shrink-0">
+              <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
+              <span>加人</span>
+            </button>
+          ` : ''}
         </div>
 
         <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${isSoundEnabled()}"
@@ -1728,14 +1849,9 @@ function renderRoomView(root) {
               `
             }
 
-            <!-- ONE-TAP TAKEOVER & VOICE TAUNT BAR -->
+            <!-- ONE-TAP VOICE TAUNT & DANMAKU BAR -->
             <section class="pt-0.5" data-no-swipe>
               <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x py-1 pr-6">
-                <button type="button" id="btn-bar-takeover"
-                  class="btn-takeover btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold">
-                  <span>💥</span>
-                  <span>霸屏特效</span>
-                </button>
                 <button type="button" id="btn-quick-wild"
                   class="toolbar-chip-accent btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold">
                   <span>🎲</span>
@@ -1775,7 +1891,7 @@ function renderRoomView(root) {
                         <div class="text-xs leading-relaxed" style="color: var(--ink-muted)">
                           ${seats.length < (activeRoom.maxSeats || 4)
                             ? `当前 ${seats.length}/${activeRoom.maxSeats || 4} 人已入座，点牌桌空位或下方二维码让牌友扫码秒进！`
-                            : '牌友已全员就位！点头像连击砸番茄/丢炸弹，点「💥 霸屏特效」全屏轰炸！'}
+                            : '牌友已全员就位！点牌友「给分」秒记账，点头像可查交手战绩或砸道具！'}
                         </div>
                         <button id="btn-feed-qr" type="button" class="btn-press btn-soft-brand px-4 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5">
                           ${iconSvg('QrCode', 14)}
@@ -1836,18 +1952,24 @@ function renderRoomView(root) {
         </div>
       </div>
 
-      <!-- EXECUTIVE FROSTED STICKY BOTTOM DOCK -->
-      <footer class="dock-footer sticky bottom-0 z-20 px-3.5 py-2.5 flex items-center gap-2.5">
-        <button id="btn-dock-takeover" type="button"
-          class="btn-takeover btn-press flex-1 py-2.5 px-4 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1.5">
+      <!-- EXECUTIVE FROSTED STICKY BOTTOM DOCK (黄金拇指区) -->
+      <footer class="dock-footer sticky bottom-0 z-20 px-3.5 py-2.5 flex items-center gap-2">
+        <button id="btn-dock-batch" type="button" ${seats.length < 2 ? 'disabled' : ''}
+          class="btn-brand btn-press flex-1 py-2.5 px-3.5 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1.5">
+          ${iconSvg('Swords', 15)}
+          <span>1v3 / 批量记分</span>
+        </button>
+
+        <button id="btn-dock-takeover" type="button" title="全屏霸屏大招"
+          class="btn-takeover btn-press py-2.5 px-3.5 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-1 shrink-0">
           <span>💥</span>
-          <span>全屏霸屏大招</span>
+          <span>霸屏</span>
         </button>
 
         <button id="btn-dock-poster" type="button" title="生成战绩海报图"
-          class="btn-press btn-soft-brand py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-1.5 shrink-0">
-          ${iconSvg('ImageDown', 16)}
-          <span>战报图</span>
+          class="btn-press btn-soft-brand py-2.5 px-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-1 shrink-0">
+          ${iconSvg('ImageDown', 15)}
+          <span>战报</span>
         </button>
       </footer>
     </div>
@@ -1866,7 +1988,8 @@ function renderRoomView(root) {
   document.getElementById('btn-feed-more').addEventListener('click', () => switchRoomTab(1));
   document.getElementById('btn-dock-poster').addEventListener('click', openPosterPreviewSheet);
   document.getElementById('btn-dock-takeover').addEventListener('click', openTakeoverSheet);
-  document.getElementById('btn-bar-takeover').addEventListener('click', openTakeoverSheet);
+  const dockBatchBtn = document.getElementById('btn-dock-batch');
+  if (dockBatchBtn) dockBatchBtn.addEventListener('click', () => openBatchGiveSheet('ovt'));
 
   document.getElementById('btn-layout-toggle').addEventListener('click', () => {
     layoutMode = layoutMode === 'table' ? 'list' : 'table';
@@ -1884,7 +2007,8 @@ function renderRoomView(root) {
   const feedUndo = document.getElementById('btn-feed-undo');
   if (feedUndo && lastTx) feedUndo.addEventListener('click', () => undoTransfer(lastTx.id));
 
-  document.getElementById('btn-add-seat').addEventListener('click', openAddSeatSheet);
+  const addSeatBtn = document.getElementById('btn-add-seat');
+  if (addSeatBtn) addSeatBtn.addEventListener('click', openAddSeatSheet);
   document.getElementById('btn-tools-sheet').addEventListener('click', openToolsSheet);
   document.getElementById('btn-voice-pack').addEventListener('click', () => openVoiceAndInteractSheet('voice'));
   document.getElementById('btn-open-danmaku').addEventListener('click', () => openVoiceAndInteractSheet('taunt'));
@@ -2824,13 +2948,16 @@ function openInviteQrSheet() {
 function openSingleGiveSheet(fromId, toId) {
   let curFrom = fromId;
   let curTo = toId;
+  let pickSide = null; // null | 'from' | 'to'
   let rawVal = '';
   let selectedTag = '';
   let showTags = false;
   let submitting = false;
+  const savedLast = getSavedLastAmt();
   const presets = [1, 2, 5, 10];
 
   const renderBody = () => {
+    const seats = getSeats();
     const scores = computeScores();
     const fromP = getSeat(curFrom);
     const toP = getSeat(curTo);
@@ -2838,22 +2965,25 @@ function openSingleGiveSheet(fromId, toId) {
     const fromCur = round2(scores[curFrom] || 0);
     const toCur = round2(scores[curTo] || 0);
     const numVal = round2(Number(rawVal) || 0);
+    const showLastChip = savedLast > 0 && !presets.includes(savedLast);
 
     openSheet(
       '单人给分',
       `
         <div class="space-y-3">
-          <!-- 1. Clean From -> To Pill -->
-          <div class="px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
+          <!-- 1. Clickable From -> To Pill (点任一玩家可快速换人，支持代记任意两人) -->
+          <div class="px-2.5 py-2 rounded-2xl border flex items-center justify-between gap-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <button type="button" id="btn-pick-from" title="点我切换出分玩家"
+              class="btn-press flex items-center gap-2 min-w-0 flex-1 text-left p-1 rounded-xl border transition-colors"
+              style="${pickSide === 'from' ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: transparent'}">
               <div class="w-9 h-9 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(fromP.avatar)}</div>
               <div class="min-w-0">
-                <div class="text-xs font-extrabold truncate">${escapeHtml(fromP.name)}</div>
+                <div class="text-xs font-extrabold truncate flex items-center gap-0.5">${escapeHtml(fromP.name)}<span class="opacity-50">${iconSvg('ChevronDown', 10)}</span></div>
                 <div id="preview-from-bal" class="text-[11px] num" style="color: var(--ink-muted)">
                   ${formatSigned(fromCur)}${numVal > 0 ? ` → <strong style="color:${scoreColor(fromCur - numVal)}">${formatSigned(fromCur - numVal)}</strong>` : ''}
                 </div>
               </div>
-            </div>
+            </button>
 
             <button type="button" id="btn-swap-dir" title="互换出分/收分方向"
               class="btn-press btn-soft-brand px-2.5 py-1 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1">
@@ -2861,31 +2991,61 @@ function openSingleGiveSheet(fromId, toId) {
               ${iconSvg('ArrowLeftRight', 12)}
             </button>
 
-            <div class="flex items-center justify-end gap-2 min-w-0 flex-1 text-right">
+            <button type="button" id="btn-pick-to" title="点我切换收分玩家"
+              class="btn-press flex items-center justify-end gap-2 min-w-0 flex-1 text-right p-1 rounded-xl border transition-colors"
+              style="${pickSide === 'to' ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: transparent'}">
               <div class="min-w-0">
-                <div class="text-xs font-extrabold truncate">${escapeHtml(toP.name)}</div>
+                <div class="text-xs font-extrabold truncate flex items-center justify-end gap-0.5"><span class="opacity-50">${iconSvg('ChevronDown', 10)}</span>${escapeHtml(toP.name)}</div>
                 <div id="preview-to-bal" class="text-[11px] num" style="color: var(--ink-muted)">
                   ${formatSigned(toCur)}${numVal > 0 ? ` → <strong style="color:${scoreColor(toCur + numVal)}">${formatSigned(toCur + numVal)}</strong>` : ''}
                 </div>
               </div>
               <div class="w-9 h-9 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(toP.avatar)}</div>
-            </div>
+            </button>
           </div>
 
+          ${pickSide ? `
+            <div class="p-2 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--brand) 30%, var(--border-soft))">
+              <div class="text-[11px] font-bold px-1" style="color: var(--brand)">选择${pickSide === 'from' ? '出分方' : '收分方'}：</div>
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                ${seats.map((s) => {
+                  const isCur = (pickSide === 'from' ? curFrom : curTo) === s.id;
+                  return `
+                    <button type="button" data-switch-seat="${escapeHtml(s.id)}"
+                      class="btn-switch-seat btn-press shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold"
+                      style="${isCur ? 'border-color: var(--brand); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface); color: var(--ink)'}">
+                      <span class="w-5 h-5 rounded-md overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</span>
+                      <span>${escapeHtml(s.name)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
           <!-- 2. Hero Score Display (no native keyboard popup!) -->
-          <div class="px-4 py-3.5 rounded-2xl border-2 text-center relative" style="border-color: var(--brand); background: var(--surface)">
+          <div class="px-4 py-3 rounded-2xl border-2 text-center relative" style="border-color: var(--brand); background: var(--surface)">
             <div class="flex items-baseline justify-center gap-1.5">
               <span id="give-amount-display" class="text-4xl font-black num tracking-tight leading-none" style="color: ${numVal > 0 ? 'var(--ink)' : 'var(--ink-muted)'}">
                 ${rawVal ? escapeHtml(rawVal) : '0'}
               </span>
               <span class="text-sm font-bold" style="color: var(--ink-muted)">分</span>
             </div>
-            <button type="button" id="btn-toggle-gtags"
-              class="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors"
-              style="${selectedTag ? 'background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">
-              <span>${selectedTag ? `牌型：${escapeHtml(selectedTag)}` : '+ 牌型备注（可选）'}</span>
-              ${iconSvg('ChevronDown', 11)}
-            </button>
+            <div class="mt-2 flex items-center justify-center gap-2 flex-wrap">
+              ${showLastChip ? `
+                <button type="button" id="btn-use-last-amt"
+                  class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
+                  style="background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber)">
+                  <span>⚡ 上次 ${savedLast} 分</span>
+                </button>
+              ` : ''}
+              <button type="button" id="btn-toggle-gtags"
+                class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors"
+                style="${selectedTag ? 'background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">
+                <span>${selectedTag ? `牌型：${escapeHtml(selectedTag)}` : '+ 牌型备注'}</span>
+                ${iconSvg('ChevronDown', 11)}
+              </button>
+            </div>
           </div>
 
           <!-- Optional Collapsible Tag Row -->
@@ -2901,7 +3061,8 @@ function openSingleGiveSheet(fromId, toId) {
           <!-- 3. Single Airy Quick-Add Row -->
           <div class="grid grid-cols-5 gap-1.5">
             ${presets.map((v) => `
-              <button type="button" data-preset="${v}" class="btn-preset btn-press py-2 rounded-xl text-xs font-extrabold border" style="border-color: var(--border-soft); background: var(--surface-subtle)">+${v}</button>
+              <button type="button" data-preset="${v}" class="btn-preset btn-press py-2 rounded-xl text-xs font-extrabold border"
+                style="${savedLast === v ? 'border-color: color-mix(in srgb, var(--brand) 45%, transparent); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface-subtle)'}">+${v}</button>
             `).join('')}
             <button type="button" id="btn-double-val" class="btn-press py-2 rounded-xl text-xs font-extrabold badge-host">×2</button>
           </div>
@@ -2951,7 +3112,42 @@ function openSingleGiveSheet(fromId, toId) {
       if (toBalEl) toBalEl.innerHTML = `${formatSigned(toCur)}${v > 0 ? ` → <strong style="color:${scoreColor(toCur + v)}">${formatSigned(toCur + v)}</strong>` : ''}`;
     };
 
-    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; playSfx('tap'); renderBody(); });
+    document.getElementById('btn-pick-from').addEventListener('click', () => {
+      pickSide = pickSide === 'from' ? null : 'from';
+      playSfx('tap');
+      renderBody();
+    });
+    document.getElementById('btn-pick-to').addEventListener('click', () => {
+      pickSide = pickSide === 'to' ? null : 'to';
+      playSfx('tap');
+      renderBody();
+    });
+    document.querySelectorAll('.btn-switch-seat').forEach((b) => {
+      b.addEventListener('click', () => {
+        const picked = b.dataset.switchSeat;
+        if (pickSide === 'from') {
+          if (picked === curTo) [curFrom, curTo] = [curTo, curFrom];
+          else curFrom = picked;
+        } else if (pickSide === 'to') {
+          if (picked === curFrom) [curFrom, curTo] = [curTo, curFrom];
+          else curTo = picked;
+        }
+        pickSide = null;
+        playSfx('tap');
+        renderBody();
+      });
+    });
+
+    const useLastBtn = document.getElementById('btn-use-last-amt');
+    if (useLastBtn) {
+      useLastBtn.addEventListener('click', () => {
+        rawVal = String(savedLast);
+        playSfx('tap');
+        syncDisplay();
+      });
+    }
+
+    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; pickSide = null; playSfx('tap'); renderBody(); });
     document.getElementById('btn-toggle-gtags').addEventListener('click', () => { showTags = !showTags; playSfx('tap'); renderBody(); });
     document.querySelectorAll('.btn-preset').forEach((btn) => {
       btn.addEventListener('click', () => { rawVal = String(round2((Number(rawVal) || 0) + Number(btn.dataset.preset))); playSfx('tap'); syncDisplay(); });
@@ -3012,10 +3208,10 @@ function openBatchGiveSheet(initialMode) {
   let showBatchTags = false;
   let submitting = false;
 
-  // 1v3 quick calc state
+  // 1v3 quick calc state (remembers your group's last base score!)
   let ovtLandlordId = activeRoom.dealerId && getSeat(activeRoom.dealerId) ? activeRoom.dealerId : profile.id;
   let ovtLandlordWins = true;
-  let ovtBase = 2;
+  let ovtBase = getSavedOvtBase();
   let ovtBombs = 0;
   let ovtSpring = false;
 
@@ -3118,7 +3314,12 @@ function openBatchGiveSheet(initialMode) {
         b.addEventListener('click', () => { ovtLandlordWins = b.dataset.ovtWin === '1'; playSfx('tap'); renderBody(); });
       });
       document.querySelectorAll('.btn-ovt-base').forEach((b) => {
-        b.addEventListener('click', () => { ovtBase = Number(b.dataset.ovtBase); playSfx('tap'); renderBody(); });
+        b.addEventListener('click', () => {
+          ovtBase = Number(b.dataset.ovtBase);
+          safeSet(OVT_BASE_KEY, String(ovtBase));
+          playSfx('tap');
+          renderBody();
+        });
       });
       document.getElementById('btn-ovt-bminus').addEventListener('click', () => { ovtBombs = Math.max(0, ovtBombs - 1); playSfx('tap'); renderBody(); });
       document.getElementById('btn-ovt-bplus').addEventListener('click', () => { ovtBombs = Math.min(8, ovtBombs + 1); playSfx('tap'); renderBody(); });
@@ -3548,11 +3749,39 @@ function openSeatProfileSheet(seatId) {
   let localCombo = { id: '', count: 0 };
 
   const renderBody = () => {
+    const m = computeMetrics(activeRoom)[s.id] || { score: 0, inCount: 0, outCount: 0, streak: 0 };
+    const h2h = !isSelf ? computeHeadToHead(profile.id, s.id) : null;
+    const h2hLabel = !h2h || h2h.hands === 0
+      ? '本轮暂未直接交手'
+      : h2h.net > 0
+      ? `你净赢对方 ${formatSigned(h2h.net)} 分（${h2h.hands}笔）`
+      : h2h.net < 0
+      ? `你净输对方 ${formatSigned(h2h.net)} 分（${h2h.hands}笔）`
+      : `你俩交手打平（${h2h.hands}笔）`;
+
     openSheet(
-      isSelf ? '我的资料与庄家标记' : `整蛊 / 互动 · ${s.name}`,
+      isSelf ? '我的资料与庄家标记' : `战绩与互动 · ${s.name}`,
       `
         <div class="space-y-4">
           ${!isSelf ? `
+            <!-- Opponent Mini Stats + Head-to-Head Card + Quick Give -->
+            <div class="p-3 rounded-2xl border flex items-center justify-between gap-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-12 h-12 rounded-2xl overflow-hidden border-2 shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(s.avatar)}</div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sm font-extrabold truncate">${escapeHtml(s.name)}</span>
+                    <span class="text-xs font-black num px-1.5 py-0.5 rounded-full" style="background: var(--surface); color: ${scoreColor(m.score)}">${formatSigned(m.score)}分</span>
+                  </div>
+                  <div class="text-[11px] font-semibold mt-0.5 truncate" style="color: ${h2h && h2h.net !== 0 ? scoreColor(h2h.net) : 'var(--ink-muted)'}">${h2hLabel}</div>
+                </div>
+              </div>
+              <button type="button" id="btn-profile-quick-give"
+                class="btn-press btn-brand px-3.5 py-2 rounded-full text-xs font-extrabold shrink-0">
+                给他分
+              </button>
+            </div>
+
             <!-- 6-Prop Combo Launcher (Stays open so you can combo spam!) -->
             <div class="space-y-2.5">
               <div class="flex items-center justify-between gap-2 text-xs">
@@ -3608,6 +3837,14 @@ function openSeatProfileSheet(seatId) {
         `
         : ''
     );
+
+    const qGiveBtn = document.getElementById('btn-profile-quick-give');
+    if (qGiveBtn) {
+      qGiveBtn.addEventListener('click', () => {
+        playSfx('tap');
+        openSingleGiveSheet(profile.id, s.id);
+      });
+    }
 
     document.querySelectorAll('.btn-poke').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -3733,6 +3970,10 @@ function openAddSeatSheet() {
 
 function openRoomSettingsSheet() {
   const host = isHost();
+  const seats = getSeats();
+  let resetArmed = false;
+  let resetArmTimer = null;
+
   openSheet(
     '房间与主题设置',
     `
@@ -3766,12 +4007,12 @@ function openRoomSettingsSheet() {
             <div class="pt-2 border-t space-y-1.5" style="border-color: var(--border-soft)">
               <div class="flex items-center justify-between">
                 <span class="font-bold">牌桌座位数（围坐排位）</span>
-                <span class="num" style="color: var(--ink-muted)">当前 ${getSeats().length}/${activeRoom.maxSeats || 4} 人</span>
+                <span class="num" style="color: var(--ink-muted)">当前 ${seats.length}/${activeRoom.maxSeats || 4} 人</span>
               </div>
               <div class="grid grid-cols-7 gap-1">
                 ${[2, 3, 4, 5, 6, 7, 8].map((n) => {
                   const curMax = activeRoom.maxSeats || 4;
-                  const tooSmall = n < getSeats().length;
+                  const tooSmall = n < seats.length;
                   return `
                     <button type="button" data-set-maxseats="${n}" ${tooSmall ? 'disabled' : ''}
                       class="btn-set-maxseats btn-press py-1.5 rounded-lg font-extrabold border disabled:opacity-35"
@@ -3782,6 +4023,35 @@ function openRoomSettingsSheet() {
             </div>
           ` : ''}
         </div>
+
+        ${host && seats.length >= 3 ? `
+          <div class="p-3.5 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold">🪑 顺时针调座（匹配现实方位）</span>
+              <span class="text-[11px]" style="color: var(--ink-muted)">全员同步</span>
+            </div>
+            <div class="space-y-1.5">
+              ${seats.map((s, idx) => `
+                <div class="px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2" style="background: var(--surface); border-color: var(--border-soft)">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-5 h-5 rounded-md text-[11px] font-extrabold flex items-center justify-center shrink-0" style="background: var(--surface-subtle); color: var(--ink-muted)">${idx + 1}</span>
+                    <div class="w-7 h-7 rounded-lg overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</div>
+                    <span class="font-bold truncate">${escapeHtml(s.name)}</span>
+                    ${s.id === profile.id ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0" style="background: var(--brand-soft); color: var(--brand)">自己</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-move-idx="${idx}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''}
+                      class="btn-move-seat btn-press w-7 h-7 rounded-lg border font-bold disabled:opacity-30"
+                      style="background: var(--surface-subtle); border-color: var(--border-soft)">↑</button>
+                    <button type="button" data-move-idx="${idx}" data-move-dir="1" ${idx === seats.length - 1 ? 'disabled' : ''}
+                      class="btn-move-seat btn-press w-7 h-7 rounded-lg border font-bold disabled:opacity-30"
+                      style="background: var(--surface-subtle); border-color: var(--border-soft)">↓</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <div class="p-3.5 rounded-2xl border space-y-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
           <label class="flex items-center justify-between cursor-pointer">
@@ -3796,9 +4066,9 @@ function openRoomSettingsSheet() {
             <div class="pt-2.5 border-t flex items-center justify-between gap-2" style="border-color: var(--border-soft)">
               <div>
                 <div class="font-bold">开启新一轮（全体积分与锅底归零）</div>
-                <div class="mt-0.5" style="color: var(--ink-muted)">当前第 ${activeRoom.epoch || 1} 轮 · 保留所有座位</div>
+                <div class="mt-0.5" style="color: var(--ink-muted)">当前第 ${activeRoom.epoch || 1} 轮 · 防误触需点两次确认</div>
               </div>
-              <button type="button" id="btn-reset-epoch" class="btn-press px-3 py-1.5 rounded-lg font-bold shrink-0" style="background: var(--pos-red-soft); color: var(--pos-red)">清零重开</button>
+              <button type="button" id="btn-reset-epoch" class="btn-press px-3 py-1.5 rounded-lg font-bold shrink-0 transition-colors" style="background: var(--pos-red-soft); color: var(--pos-red)">清零重开</button>
             </div>
           ` : ''}
         </div>
@@ -3826,6 +4096,21 @@ function openRoomSettingsSheet() {
         }
       });
     });
+    document.querySelectorAll('.btn-move-seat').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const i = Number(b.dataset.moveIdx);
+        const d = Number(b.dataset.moveDir);
+        const cur = getSeats().map((x) => x.id);
+        const j = i + d;
+        if (j < 0 || j >= cur.length) return;
+        [cur[i], cur[j]] = [cur[j], cur[i]];
+        playSfx('tap');
+        if (await reorderSeats(cur)) {
+          showToast('已更新顺时针围坐顺序');
+          openRoomSettingsSheet();
+        }
+      });
+    });
     document.getElementById('btn-save-rname').addEventListener('click', async () => {
       const nv = document.getElementById('set-room-name').value.trim();
       if (nv && (await patchRoomSettings({ name: nv }))) showToast('房间名已更新');
@@ -3833,7 +4118,27 @@ function openRoomSettingsSheet() {
     document.getElementById('opt-red-pos').addEventListener('change', async (e) => {
       await patchRoomSettings({ redPositive: e.target.checked });
     });
-    document.getElementById('btn-reset-epoch').addEventListener('click', async () => {
+    const resetBtn = document.getElementById('btn-reset-epoch');
+    resetBtn.addEventListener('click', async () => {
+      if (!resetArmed) {
+        resetArmed = true;
+        playSfx('tap');
+        resetBtn.textContent = '再点确认清零';
+        resetBtn.style.background = 'var(--pos-red)';
+        resetBtn.style.color = '#ffffff';
+        clearTimeout(resetArmTimer);
+        resetArmTimer = setTimeout(() => {
+          resetArmed = false;
+          const el = document.getElementById('btn-reset-epoch');
+          if (el) {
+            el.textContent = '清零重开';
+            el.style.background = 'var(--pos-red-soft)';
+            el.style.color = 'var(--pos-red)';
+          }
+        }, 4000);
+        return;
+      }
+      clearTimeout(resetArmTimer);
       if (await patchRoomSettings({ resetEpoch: true })) {
         closeSheet();
         showToast('已开启新一轮，全员积分已归零');

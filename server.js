@@ -400,6 +400,34 @@ app.post('/api/rooms/:code/seats', (req, res) => {
   res.status(201).json({ room: snapshot });
 });
 
+app.patch('/api/rooms/:code/seats/reorder', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = cleanStr(req.body?.actorId, 64);
+  if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可调整围坐顺序' });
+
+  const order = Array.isArray(req.body?.order) ? req.body.order.map((x) => String(x)) : [];
+  if (order.length !== room.seats.length) {
+    return res.status(400).json({ error: '座位列表不完整' });
+  }
+  const byId = new Map(room.seats.map((s) => [s.id, s]));
+  const nextSeats = [];
+  const seen = new Set();
+  for (const id of order) {
+    if (!byId.has(id) || seen.has(id)) return res.status(400).json({ error: '座位顺序无效' });
+    seen.add(id);
+    nextSeats.push(byId.get(id));
+  }
+  room.seats = nextSeats;
+  room.updatedAt = Date.now();
+  scheduleSave();
+
+  const snapshot = buildPublicRoomSnapshot(room);
+  broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
+  res.json({ room: snapshot });
+});
+
 app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
