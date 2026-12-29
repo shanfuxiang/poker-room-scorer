@@ -74,7 +74,9 @@ export function detectVoiceEasterEgg(prevLeaderId, seats, metrics) {
   if (hot) {
     const n = metrics[hot.id].streak;
     return {
-      speech: `${hot.name} ${n}连收，势不可挡！`,
+      speech: `太猛啦！${hot.name} 达成 ${n} 连收，势不可挡！`,
+      roastSpeech: `哟，${hot.name} 都 ${n} 连收了，建议另外三家赶紧联合针对一下！`,
+      hypeSpeech: `不可阻挡！${hot.name} 豪取 ${n} 连胜，彻底统治牌桌！`,
       toast: `🔥 ${hot.name} 达成 ${n} 连收！`,
       confetti: true
     };
@@ -83,7 +85,9 @@ export function detectVoiceEasterEgg(prevLeaderId, seats, metrics) {
   // Check if a new #1 leader overtook the previous leader
   if (top && topScore > 0 && prevLeaderId && top.id !== prevLeaderId) {
     return {
-      speech: `新晋榜首诞生！${top.name} 反超登顶！`,
+      speech: `新晋榜首诞生！${top.name} 漂亮反超登顶第一！`,
+      roastSpeech: `风水轮流转！${top.name} 偷偷摸摸爬上第一啦！`,
+      hypeSpeech: `惊天大逆转！${top.name} 强势登顶榜首！`,
       toast: `👑 ${top.name} 逆袭登顶第 1 名！`,
       confetti: true
     };

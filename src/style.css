@@ -284,31 +284,80 @@ input[type="number"] { -moz-appearance: textfield; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-/* Floating Barrage / Danmaku Pills */
-@keyframes barragePop {
-  0% { opacity: 0; transform: translateY(-10px) scale(0.9); }
-  12% { opacity: 1; transform: translateY(0) scale(1); }
-  84% { opacity: 1; transform: translateY(0) scale(1); }
-  100% { opacity: 0; transform: translateY(-14px) scale(0.94); }
-}
-.barrage-pill {
-  animation: barragePop 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  background: color-mix(in srgb, var(--ink) 88%, transparent);
+/* Real Horizontal Scrolling Danmaku */
+.danmaku-item {
+  position: absolute;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ink) 84%, transparent);
   color: var(--surface);
   backdrop-filter: blur(8px);
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.32);
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.34);
+  will-change: transform;
+}
+.danmaku-highlight {
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
+  color: var(--brand-ink);
+  border: 1px solid rgba(255, 255, 255, 0.28);
 }
 
-/* Flying Reaction Prop Emoji on Player Card */
-@keyframes propBurst {
-  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.4) rotate(-18deg); }
-  25% { opacity: 1; transform: translate(-50%, -6px) scale(1.35) rotate(8deg); }
-  75% { opacity: 1; transform: translate(-50%, -18px) scale(1.1) rotate(-4deg); }
-  100% { opacity: 0; transform: translate(-50%, -34px) scale(0.85) rotate(10deg); }
+/* Player Card Hit FX */
+@keyframes cardShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-7px) rotate(-1.2deg); }
+  36% { transform: translateX(7px) rotate(1.2deg); }
+  54% { transform: translateX(-5px) rotate(-0.8deg); }
+  72% { transform: translateX(4px) rotate(0.6deg); }
 }
-.prop-burst {
-  animation: propBurst 1.8s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+.card-hit-shake { animation: cardShake 460ms ease-out; }
+
+@keyframes cardBoom {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+  22% { transform: scale(0.95) rotate(-1.5deg); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0.25); }
+  50% { transform: scale(1.03) rotate(1.2deg); box-shadow: 0 0 0 18px rgba(239, 68, 68, 0); }
+  100% { transform: scale(1); }
 }
+.card-hit-boom { animation: cardBoom 560ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+
+@keyframes cardWobble {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-2.5deg); }
+  45% { transform: rotate(2.5deg); }
+  70% { transform: rotate(-1.5deg); }
+  85% { transform: rotate(1deg); }
+}
+.card-hit-wobble { animation: cardWobble 520ms ease-in-out; }
+
+@keyframes cardGlow {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); transform: scale(1); }
+  45% { box-shadow: 0 0 0 12px rgba(245, 158, 11, 0.14); transform: scale(1.02); }
+  100% { box-shadow: 0 0 0 20px rgba(245, 158, 11, 0); transform: scale(1); }
+}
+.card-hit-glow { animation: cardGlow 620ms ease-out; }
+
+/* Projectile Impact & Combo Pop */
+@keyframes impactPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.35) rotate(-14deg); }
+  24% { opacity: 1; transform: translate(-50%, -58%) scale(1.28) rotate(8deg); }
+  75% { opacity: 1; transform: translate(-50%, -68%) scale(1.04) rotate(-2deg); }
+  100% { opacity: 0; transform: translate(-50%, -84%) scale(0.86); }
+}
+.impact-pop { animation: impactPop 1.05s cubic-bezier(0.18, 0.9, 0.3, 1) forwards; }
+
+@keyframes comboPop {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.5); }
+  25% { opacity: 1; transform: translate(-50%, -18px) scale(1.18); }
+  80% { opacity: 1; transform: translate(-50%, -22px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -32px) scale(0.9); }
+}
+.combo-pop { animation: comboPop 1.05s cubic-bezier(0.18, 0.9, 0.3, 1) forwards; }
 
 /* Dice Tumble Animation */
 @keyframes diceTumble {
@@ -317,8 +366,14 @@ input[type="number"] { -moz-appearance: textfield; }
   65% { transform: rotate(14deg) scale(1.06); }
   100% { transform: rotate(0deg) scale(1); }
 }
-.dice-tumble {
-  animation: diceTumble 420ms cubic-bezier(0.2, 1.1, 0.4, 1);
+.dice-tumble { animation: diceTumble 420ms cubic-bezier(0.2, 1.1, 0.4, 1); }
+
+/* Roulette Spotlight Seat */
+.roulette-active {
+  border-color: var(--amber) !important;
+  background: var(--amber-soft) !important;
+  transform: scale(1.04);
+  box-shadow: 0 0 0 3px var(--gold-ring);
 }
 
 /* Gold Pot Banner */

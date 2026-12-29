@@ -1,9 +1,32 @@
 import './style.css';
-import confetti from 'canvas-confetti';
 import { AVATARS, getAvatarSvg, pickAvatarForIndex } from './avatars.js';
 import { iconSvg } from './icons.js';
 import { computePlayerTitles, detectVoiceEasterEgg } from './titles.js';
 import { generateScorecardPoster } from './poster.js';
+import {
+  VOICE_PACKS,
+  POKE_PROPS,
+  VOICE_TAUNTS,
+  getVoicePack,
+  getVoicePackId,
+  setVoicePackId,
+  isSoundEnabled,
+  setSoundEnabled,
+  unlockAudio,
+  playSfx,
+  speakLine,
+  previewVoicePack,
+  announceTransferFx,
+  announceInteractFx,
+  announceToolFx
+} from './sound.js';
+import {
+  shootDanmaku,
+  launchPropProjectile,
+  showCounterAttackPill,
+  fireConfetti,
+  launchTableFireworks
+} from './fx.js';
 
 // ============================================================
 // CONSTANTS, THEMES & LOCAL IDENTITY
@@ -19,22 +42,10 @@ const THEMES = [
   { id: 'dark', name: '暗夜黑金', swatch: '#d4a64a', desc: '夜战护眼' }
 ];
 
-const QUICK_TAGS = ['炸弹', '春天', '双上', '关门', '翻倍', '单下', '买马', '清一色'];
-const HYPE_TAGS = new Set(['炸弹', '春天', '双上', '清一色']);
-const QUICK_BARRAGES = [
-  { emoji: '⏰', text: '快点出牌，花儿都谢了！' },
-  { emoji: '💣', text: '小心，我有炸弹预警！' },
-  { emoji: '👏', text: '这手牌打得漂亮！' },
-  { emoji: '🙏', text: '各位大佬求轻虐…' },
-  { emoji: '😂', text: '哈哈哈这把稳了！' },
-  { emoji: '🔥', text: '手感火热，再来一局！' }
-];
-const POKE_PROPS = [
-  { emoji: '⏰', label: '催出牌', text: '催你快点出牌呀！', kind: 'poke' },
-  { emoji: '🌹', label: '送鲜花', text: '送你一朵小红花', kind: 'poke' },
-  { emoji: '🍅', label: '扔番茄', text: '向你扔了个大番茄', kind: 'poke' },
-  { emoji: '👍', label: '竖大拇指', text: '为你这手神操作点赞', kind: 'poke' }
-];
+const QUICK_TAGS = ['炸弹', '春天', '双上', '关门', '翻倍', '单下'];
+const HYPE_TAGS = new Set(['炸弹', '春天', '双上']);
+const ROULETTE_PROMPTS = ['谁请喝奶茶', '谁来洗牌发牌', '谁发群红包', '谁表演个才艺', '下局谁先出'];
+
 const CHART_VARS = [
   'var(--chart-1)',
   'var(--chart-2)',
@@ -54,6 +65,10 @@ function applyTheme(id) {
   safeSet(THEME_KEY, currentTheme);
 }
 applyTheme(currentTheme);
+
+// Unlock Web Audio on first user gesture (important for mobile Safari & WeChat)
+document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
 
 function loadProfile() {
   const raw = safeGet(PROFILE_KEY);
@@ -111,14 +126,13 @@ let wsConnected = false;
 let reconnectTimer = null;
 let pingTimer = null;
 
-let voiceEnabled = true;
 let flashDeltas = {};
-let propFlashes = {}; // { [seatId]: { emoji, key } }
 let detailsTab = 'log';
 let chartInspectStep = null;
 let toastTimer = null;
 let busy = false;
-let lastToolResult = null; // cached latest dice/dealer result for Tools sheet
+let lastToolResult = null;
+let rouletteAnimTimer = null;
 
 // ============================================================
 // HELPERS
@@ -200,135 +214,9 @@ async function apiJson(url, options = {}) {
   return data;
 }
 
-// ============================================================
-// CELEBRATION CONFETTI, SOUND & VOICE
-// ============================================================
-function fireConfetti(big = false) {
-  try {
-    confetti({
-      particleCount: big ? 70 : 42,
-      spread: big ? 72 : 58,
-      startVelocity: 32,
-      origin: { y: 0.72 },
-      colors: ['#f59e0b', '#e5423b', '#3b38c2', '#10b981', '#fde047'],
-      disableForReducedMotion: true
-    });
-  } catch (_) {}
-}
-
-let audioCtx = null;
+// Bridge wrapper for legacy tap/undo chime calls
 function playChime(kind) {
-  if (!voiceEnabled) return;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    if (!audioCtx) audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    if (kind === 'give') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(587.3, now);
-      osc.frequency.exponentialRampToValueAtTime(987.7, now + 0.09);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.start(now);
-      osc.stop(now + 0.16);
-    } else if (kind === 'poke') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.setValueAtTime(1174, now + 0.07);
-      gain.gain.setValueAtTime(0.07, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.start(now);
-      osc.stop(now + 0.18);
-    } else if (kind === 'dice') {
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(320, now);
-      osc.frequency.exponentialRampToValueAtTime(640, now + 0.11);
-      gain.gain.setValueAtTime(0.035, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      osc.start(now);
-      osc.stop(now + 0.14);
-    } else if (kind === 'tap') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(740, now);
-      gain.gain.setValueAtTime(0.022, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
-      osc.start(now);
-      osc.stop(now + 0.032);
-    } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.exponentialRampToValueAtTime(260, now + 0.09);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.start(now);
-      osc.stop(now + 0.12);
-    }
-  } catch (_) {}
-}
-
-function speakChinese(text) {
-  if (!voiceEnabled) return;
-  try {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'zh-CN';
-      utter.rate = 1.08;
-      utter.volume = 0.95;
-      window.speechSynthesis.speak(utter);
-    }
-  } catch (_) {}
-}
-
-function announceTransfer(tx, easterEgg) {
-  playChime('give');
-  if (easterEgg && easterEgg.speech) {
-    speakChinese(easterEgg.speech);
-    return;
-  }
-  const items = tx?.items || [];
-  if (!items.length) return;
-  if (items.every((x) => x.toId === POT_ID)) {
-    const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
-    speakChinese(`下锅底，公池增加 ${tot} 分`);
-    return;
-  }
-  if (items.length === 1 && items[0].fromId === POT_ID) {
-    speakChinese(`${getSeatName(items[0].toId)} 收走全部锅底 ${items[0].amount} 分！`);
-    return;
-  }
-  if (items.length === 1) {
-    const it = items[0];
-    speakChinese(`${getSeatName(it.fromId)} 给 ${getSeatName(it.toId)} ${it.amount} 分`);
-  } else {
-    const total = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
-    const sameFrom = items.every((x) => x.fromId === items[0].fromId);
-    const sameTo = items.every((x) => x.toId === items[0].toId);
-    if (sameFrom) speakChinese(`${getSeatName(items[0].fromId)} 批量给分，共 ${total} 分`);
-    else if (sameTo) speakChinese(`${getSeatName(items[0].toId)} 收分，共 ${total} 分`);
-    else speakChinese(`已记录 ${items.length} 笔给分`);
-  }
-}
-
-// ============================================================
-// FLOATING BARRAGE & DICE SVG HELPERS
-// ============================================================
-function pushBarragePill(emoji, content) {
-  ensureOverlayDom();
-  const stage = document.getElementById('barrage-stage');
-  if (!stage) return;
-  const pill = document.createElement('div');
-  pill.className = 'barrage-pill px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 max-w-[92vw] shadow-lg';
-  pill.innerHTML = `<span class="text-sm leading-none">${escapeHtml(emoji)}</span><span class="truncate">${escapeHtml(content)}</span>`;
-  stage.appendChild(pill);
-  while (stage.children.length > 3) stage.removeChild(stage.firstChild);
-  setTimeout(() => { pill.remove(); }, 3500);
+  playSfx(kind === 'give' ? 'chip' : kind);
 }
 
 function renderDiceFaceSvg(val, size = 56) {
@@ -501,9 +389,9 @@ function connectWs(roomCode) {
           flashDeltas = flashes;
           const nextMetrics = computeMetrics(activeRoom);
           const easterEgg = detectVoiceEasterEgg(prevLeader, activeRoom.seats || [], nextMetrics);
-          announceTransfer(tx, easterEgg);
+          announceTransferFx(tx, { getSeatName, potId: POT_ID, easterEgg });
           if (easterEgg) {
-            pushBarragePill('✨', easterEgg.toast);
+            shootDanmaku('✨', easterEgg.toast, { highlight: true });
             fireConfetti(true);
           } else {
             const myGain = flashes[profile.id] || 0;
@@ -539,23 +427,81 @@ function connectWs(roomCode) {
 }
 
 function handleTableInteractEvent(ev) {
-  playChime('poke');
-  if (ev.targetId) {
-    propFlashes[ev.targetId] = { emoji: ev.emoji, key: ev.id };
-    renderApp();
-    setTimeout(() => {
-      if (propFlashes[ev.targetId]?.key === ev.id) {
-        delete propFlashes[ev.targetId];
-      }
-    }, 1850);
-    pushBarragePill(ev.emoji, `${ev.actorName} → ${ev.targetName}：${ev.text}`);
-    if (ev.targetId === profile.id && ev.emoji === '⏰') {
-      try { navigator.vibrate?.([90, 50, 90]); } catch (_) {}
-      speakChinese(`${ev.actorName} 催你快点出牌啦！`);
-    }
-  } else {
-    pushBarragePill(ev.emoji, `${ev.actorName}：${ev.text}`);
+  announceInteractFx(ev);
+
+  if (ev.kind === 'fireworks') {
+    launchTableFireworks();
+    shootDanmaku('🎆', `${ev.actorName} 点燃了全桌庆祝烟花！`, { highlight: true });
+    return;
   }
+
+  if (ev.kind === 'taunt') {
+    shootDanmaku(ev.emoji || '🎙️', `${ev.actorName}：${ev.text}`, { highlight: true });
+    if (ev.voiceKey === 'cheers') fireConfetti(false);
+    return;
+  }
+
+  if (ev.kind === 'poke' && ev.targetId) {
+    const prop = POKE_PROPS.find((p) => p.id === ev.propType) || POKE_PROPS[0];
+    const combo = ev.combo || 1;
+    launchPropProjectile({
+      actorId: ev.actorId,
+      targetId: ev.targetId,
+      propType: prop.id,
+      emoji: ev.emoji || prop.emoji,
+      combo
+    });
+    const comboStr = combo >= 2 ? ` ×${combo}连击！` : '';
+    shootDanmaku(ev.emoji || prop.emoji, `${ev.actorName} → ${ev.targetName}：${ev.text || prop.label}${comboStr}`, { highlight: combo >= 3 });
+
+    // Vibrate & offer 1-tap counter-attack when another player hits YOU
+    if (ev.targetId === profile.id && ev.actorId !== profile.id && prop.isHostile) {
+      try { navigator.vibrate?.(prop.id === 'bomb' ? [120, 40, 120] : [70, 40, 70]); } catch (_) {}
+      showCounterAttackPill({
+        actorName: ev.actorName,
+        emoji: ev.emoji || prop.emoji,
+        onCounter: () => {
+          sendInteract({
+            kind: 'poke',
+            propType: 'bomb',
+            emoji: '💣',
+            text: '反手一发大炸弹回敬！',
+            targetId: ev.actorId
+          });
+        }
+      });
+    }
+    return;
+  }
+
+  shootDanmaku(ev.emoji || '💬', `${ev.actorName}：${ev.text}`);
+}
+
+function animateRouletteSpotlight(seats, winnerId, onDone) {
+  clearTimeout(rouletteAnimTimer);
+  if (!seats.length) { onDone(); return; }
+  const steps = Math.max(8, seats.length * 3);
+  let i = 0;
+  const tick = () => {
+    document.querySelectorAll('[data-card-id]').forEach((el) => el.classList.remove('roulette-active'));
+    if (i >= steps) {
+      const winEl = document.querySelector(`[data-card-id="${CSS.escape(String(winnerId))}"]`);
+      if (winEl) {
+        winEl.classList.add('roulette-active');
+        setTimeout(() => winEl.classList.remove('roulette-active'), 2600);
+      }
+      onDone();
+      return;
+    }
+    const cur = seats[i % seats.length];
+    const el = document.querySelector(`[data-card-id="${CSS.escape(String(cur.id))}"]`);
+    if (el) el.classList.add('roulette-active');
+    playSfx('tick');
+    i++;
+    const delay = 65 + Math.round((i / steps) * (i / steps) * 190);
+    rouletteAnimTimer = setTimeout(tick, delay);
+  };
+  tick();
 }
 
 function handleToolResultEvent(msg) {
@@ -564,20 +510,29 @@ function handleToolResultEvent(msg) {
     activeRoom = msg.room;
     rememberRoom(activeRoom);
   }
-  playChime('dice');
 
+  if (msg.tool === 'roulette') {
+    const seats = getSeats();
+    animateRouletteSpotlight(seats, msg.winnerId, () => {
+      announceToolFx(msg);
+      shootDanmaku('🎡', `命运转盘【${msg.prompt}】→ 恭喜 ${msg.winnerName} 中招！`, { highlight: true });
+      fireConfetti(true);
+      const box = document.getElementById('tool-live-result');
+      if (box) box.innerHTML = renderToolResultCard(msg);
+    });
+    return;
+  }
+
+  announceToolFx(msg);
   if (msg.tool === 'draw_dealer') {
-    pushBarragePill('🎯', `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${msg.assignDealer ? '（已戴庄家徽章）' : ''}！`);
-    speakChinese(`恭喜 ${msg.winnerName} 抽中本局庄家！`);
+    shootDanmaku('🎯', `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${msg.assignDealer ? '（已戴庄徽章）' : ''}！`, { highlight: true });
     fireConfetti(false);
     renderApp();
-    // If tools sheet is open, update result preview live
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
   } else if (msg.tool === 'roll_dice') {
     const diceTxt = msg.dice.join(' + ');
-    pushBarragePill('🎲', `${msg.actorName} 摇出了 ${msg.sum} 点${msg.dice.length > 1 ? ` (${diceTxt})` : ''}`);
-    speakChinese(`${msg.actorName} 摇出了 ${msg.sum} 点`);
+    shootDanmaku('🎲', `${msg.actorName} 摇出了 ${msg.sum} 点${msg.dice.length > 1 ? ` (${diceTxt})` : ''}`, { highlight: true });
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
   }
@@ -590,7 +545,7 @@ function renderToolResultCard(msg) {
       <div class="p-4 rounded-2xl border text-center space-y-2.5" style="background: var(--surface-subtle); border-color: var(--brand)">
         <div class="text-xs font-semibold" style="color: var(--ink-muted)">${escapeHtml(msg.actorName)} 摇出的点数（全桌同步）</div>
         <div class="flex items-center justify-center gap-3">
-          ${(msg.dice || []).map((v) => renderDiceFaceSvg(v, 58)).join('')}
+          ${(msg.dice || []).map((v) => renderDiceFaceSvg(v, 54)).join('')}
         </div>
         <div class="text-lg font-extrabold num" style="color: var(--brand)">合计 ${msg.sum} 点</div>
       </div>
@@ -606,6 +561,19 @@ function renderToolResultCard(msg) {
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
         <div class="text-xs" style="color: var(--ink-muted)">${msg.assignDealer ? '已自动佩戴「庄」徽章' : '仅随机点名，未改动庄家'}</div>
+      </div>
+    `;
+  }
+  if (msg.tool === 'roulette') {
+    const wsSeat = getSeat(msg.winnerId);
+    return `
+      <div class="p-4 rounded-2xl border text-center space-y-2" style="background: var(--surface-subtle); border-color: var(--pos-red)">
+        <div class="text-xs font-semibold" style="color: var(--pos-red)">🎡 命运转盘 · ${escapeHtml(msg.prompt)}</div>
+        <div class="flex items-center justify-center gap-2.5">
+          ${wsSeat ? `<div class="w-11 h-11 rounded-2xl overflow-hidden border-2" style="border-color: var(--pos-red)">${getAvatarSvg(wsSeat.avatar)}</div>` : ''}
+          <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
+        </div>
+        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · 愿赌服输哦！</div>
       </div>
     `;
   }
@@ -1230,7 +1198,7 @@ function renderRoomView(root) {
         </div>
       </div>
 
-      <!-- COMPACT ACTION & FUN TOOLBAR -->
+      <!-- COMPACT ACTION & VOICE TOOLBAR -->
       <div class="px-3.5 pt-3 pb-1 flex items-center justify-between gap-1.5">
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           <button id="btn-add-seat" type="button"
@@ -1239,24 +1207,24 @@ function renderRoomView(root) {
             <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
             <span>加人</span>
           </button>
-          <button id="btn-barrage-sheet" type="button"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
-            style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
-            <span style="color: var(--pos-red)">${iconSvg('Smile', 13)}</span>
-            <span>弹幕</span>
-          </button>
           <button id="btn-tools-sheet" type="button"
             class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
             style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
             <span style="color: var(--amber)">${iconSvg('Dices', 13)}</span>
-            <span>抽庄/骰子</span>
+            <span>抽庄/骰子/转盘</span>
+          </button>
+          <button id="btn-voice-pack" type="button" title="切换语音包与音效"
+            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border shrink-0"
+            style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 24%, transparent); color: var(--brand)">
+            <span>${getVoicePack().emoji}</span>
+            <span>${escapeHtml(getVoicePack().badge)}语音</span>
           </button>
         </div>
 
-        <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${voiceEnabled}"
-          class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0">
-          <span style="color: var(--ink-muted)">${voiceEnabled ? iconSvg('Volume2', 14) : iconSvg('VolumeX', 14)}</span>
-          <span class="switch-track ${voiceEnabled ? 'on' : ''}">
+        <button id="btn-voice-toggle" type="button" role="switch" aria-checked="${isSoundEnabled()}"
+          class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0" title="开关音效与语音">
+          <span style="color: var(--ink-muted)">${isSoundEnabled() ? iconSvg('Volume2', 14) : iconSvg('VolumeX', 14)}</span>
+          <span class="switch-track ${isSoundEnabled() ? 'on' : ''}">
             <span class="switch-thumb"></span>
           </span>
         </button>
@@ -1285,12 +1253,12 @@ function renderRoomView(root) {
 
       <!-- COLUMN LABELS -->
       <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-6 sm:px-7 pt-2.5 pb-1.5 gap-1.5 sm:gap-2 text-xs font-medium select-none" style="color: var(--ink-muted)">
-        <div>玩家 · 点头像互动</div>
+        <div>玩家 · 点头像丢道具</div>
         <div class="text-center">得分</div>
         <div class="text-right pr-2">操作</div>
       </div>
 
-      <!-- PLAYER CARDS + LIVE FEED -->
+      <!-- PLAYER CARDS + ONE-TAP INTERACT STRIP + LIVE FEED -->
       <main class="flex-1 px-3.5 pb-4 space-y-2.5">
         <div class="space-y-2.5">
           ${seats.map((s) => {
@@ -1302,7 +1270,6 @@ function renderRoomView(root) {
             const isOnline = onlineSet.has(s.id);
             const col = scoreColor(m.score);
             const flash = flashDeltas[s.id];
-            const propFx = propFlashes[s.id];
             const titleObj = titles[s.id];
             const barPct = m.score === 0 ? 0 : Math.max(8, Math.round((Math.abs(m.score) / maxAbs) * 100));
 
@@ -1322,8 +1289,7 @@ function renderRoomView(root) {
             }
 
             return `
-              <article class="player-card ${isSelf ? 'player-card-self' : ''} ${isLeader && !isSelf ? 'player-card-leader' : ''} rounded-2xl relative overflow-hidden">
-                ${propFx ? `<div class="prop-burst absolute left-1/2 top-1/2 text-3xl pointer-events-none z-30 select-none">${escapeHtml(propFx.emoji)}</div>` : ''}
+              <article data-card-id="${escapeHtml(s.id)}" class="player-card ${isSelf ? 'player-card-self' : ''} ${isLeader && !isSelf ? 'player-card-leader' : ''} rounded-2xl relative overflow-hidden">
                 <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-3 sm:px-3.5 py-3.5 gap-1.5 sm:gap-2">
                   <button type="button" data-seat-profile="${escapeHtml(s.id)}" class="btn-seat-profile flex items-center gap-2.5 sm:gap-3 min-w-0 text-left focus:outline-none group">
                     <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: ${!s.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 55%, var(--border-soft))' : 'var(--border-soft)'}">
@@ -1367,8 +1333,34 @@ function renderRoomView(root) {
           }).join('')}
         </div>
 
+        <!-- ONE-TAP VOICE TAUNT & LIVE INTERACT BAR -->
+        <section class="pt-0.5">
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+            ${VOICE_TAUNTS.slice(0, 5).map((t) => `
+              <button type="button" data-quick-taunt="${t.key}"
+                class="btn-quick-taunt btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border shadow-2xs"
+                style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+                <span>${t.emoji}</span>
+                <span>${t.label}</span>
+              </button>
+            `).join('')}
+            <button type="button" id="btn-quick-fireworks"
+              class="btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border"
+              style="background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber)">
+              <span>🎆</span>
+              <span>放烟花</span>
+            </button>
+            <button type="button" id="btn-open-danmaku"
+              class="btn-press shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border"
+              style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 28%, transparent); color: var(--brand)">
+              <span>💬</span>
+              <span>发弹幕</span>
+            </button>
+          </div>
+        </section>
+
         <!-- LIVE ACTIVITY FEED CARD -->
-        <section class="pt-1.5">
+        <section class="pt-0.5">
           <div class="card-surface rounded-2xl overflow-hidden">
             <div class="px-3.5 py-2.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border-soft)">
               <div class="flex items-center gap-2 min-w-0">
@@ -1386,7 +1378,7 @@ function renderRoomView(root) {
                     <div class="text-xs leading-relaxed" style="color: var(--ink-muted)">
                       ${seats.length < 4
                         ? `当前 ${seats.length} 人在座，点下方展示房间二维码让牌友扫码秒进！`
-                        : '四位牌友已就位！点头像可催牌/扔番茄，点「抽庄/骰子」可全桌开奖。'}
+                        : '四位牌友已就位！点上方嘴炮一键语音喊话，点头像还能连击砸番茄/丢炸弹！'}
                     </div>
                     <button id="btn-feed-qr" type="button" class="btn-press btn-soft-brand px-4 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5">
                       ${iconSvg('QrCode', 14)}
@@ -1469,14 +1461,34 @@ function renderRoomView(root) {
   if (feedUndo && lastTx) feedUndo.addEventListener('click', () => undoTransfer(lastTx.id));
 
   document.getElementById('btn-add-seat').addEventListener('click', openAddSeatSheet);
-  document.getElementById('btn-barrage-sheet').addEventListener('click', openBarrageSheet);
   document.getElementById('btn-tools-sheet').addEventListener('click', openToolsSheet);
+  document.getElementById('btn-voice-pack').addEventListener('click', () => openVoiceAndInteractSheet('voice'));
+  document.getElementById('btn-open-danmaku').addEventListener('click', () => openVoiceAndInteractSheet('taunt'));
+  document.getElementById('btn-quick-fireworks').addEventListener('click', () => {
+    sendInteract({ kind: 'fireworks', emoji: '🎆', text: '全桌烟花走起！' });
+  });
+
+  root.querySelectorAll('.btn-quick-taunt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const t = VOICE_TAUNTS.find((x) => x.key === btn.dataset.quickTaunt);
+      if (!t) return;
+      const packId = getVoicePackId();
+      const pool = t.lines[packId] || t.lines.jianghu;
+      const line = pool[Math.floor(Math.random() * pool.length)];
+      sendInteract({ kind: 'taunt', voiceKey: t.key, emoji: t.emoji, text: line });
+    });
+  });
 
   document.getElementById('btn-voice-toggle').addEventListener('click', () => {
-    voiceEnabled = !voiceEnabled;
+    const next = !isSoundEnabled();
+    setSoundEnabled(next);
     renderApp();
-    if (voiceEnabled) speakChinese('语音播报已开启');
-    else showToast('语音播报已关闭');
+    if (next) {
+      playSfx('coin');
+      speakLine(`${getVoicePack().name}已开启`);
+    } else {
+      showToast('已关闭语音与音效');
+    }
   });
 
   // Pot quick buttons
@@ -1505,91 +1517,194 @@ function renderRoomView(root) {
 }
 
 // ============================================================
-// NEW SHEET A: 牌桌弹幕互动 (BARRAGE SHEET)
+// UPGRADED SHEET A: 语音嘴炮 / 弹幕 / 特色语音包
 // ============================================================
-function openBarrageSheet() {
-  openSheet(
-    '全桌弹幕互动',
-    `
-      <div class="space-y-3.5">
-        <p class="text-xs" style="color: var(--ink-muted)">点一下立刻同步飘在全桌 4 台手机屏幕上，活跃牌桌气氛！</p>
-        <div class="grid grid-cols-2 gap-2">
-          ${QUICK_BARRAGES.map((b, i) => `
-            <button type="button" data-qbar="${i}" class="btn-qbar btn-press p-3 rounded-2xl border text-left flex items-center gap-2"
-              style="background: var(--surface-subtle); border-color: var(--border-soft)">
-              <span class="text-lg shrink-0">${b.emoji}</span>
-              <span class="text-xs font-semibold leading-snug">${escapeHtml(b.text)}</span>
-            </button>
-          `).join('')}
-        </div>
+function openVoiceAndInteractSheet(initialTab = 'taunt') {
+  let tab = initialTab;
 
-        <div class="flex items-center gap-2 pt-1">
-          <input id="custom-barrage-inp" type="text" maxlength="32" placeholder="自定义弹幕（最多 32 字）"
-            class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-sm border focus:outline-none"
-            style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
-          <button id="btn-send-custom-barrage" type="button" class="btn-press btn-brand px-4 py-2.5 rounded-xl text-xs font-bold shrink-0">发射</button>
-        </div>
+  const render = () => {
+    const curPackId = getVoicePackId();
+    const tabsHtml = `
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+        <button type="button" data-vitab="taunt" class="btn-vitab py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5"
+          style="${tab === 'taunt' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Megaphone', 13)}<span>语音嘴炮 & 弹幕</span></button>
+        <button type="button" data-vitab="voice" class="btn-vitab py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5"
+          style="${tab === 'voice' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Volume2', 13)}<span>特色语音包</span></button>
       </div>
-    `,
-    ''
-  );
+    `;
 
-  document.querySelectorAll('.btn-qbar').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const item = QUICK_BARRAGES[Number(btn.dataset.qbar)];
-      if (item) {
-        await sendInteract({ kind: 'barrage', emoji: item.emoji, text: item.text });
-        closeSheet();
-      }
+    const contentHtml =
+      tab === 'voice'
+        ? `
+          <div class="space-y-2.5">
+            <p class="text-xs" style="color: var(--ink-muted)">选一种牌桌播报风格（自带筹码、炸弹、砸番茄等拟真音效，点「试听」立即感受）：</p>
+            ${VOICE_PACKS.map((p) => {
+              const active = p.id === curPackId;
+              return `
+                <div class="p-3 rounded-2xl border-2 flex items-center justify-between gap-2.5 transition-all"
+                  style="${active ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: var(--border-soft); background: var(--surface-subtle)'}">
+                  <button type="button" data-pick-vpack="${p.id}" class="btn-pick-vpack flex-1 min-w-0 text-left flex items-center gap-2.5">
+                    <span class="text-2xl leading-none shrink-0">${p.emoji}</span>
+                    <div class="min-w-0">
+                      <div class="text-sm font-extrabold flex items-center gap-1.5">
+                        <span>${escapeHtml(p.name)}</span>
+                        ${active ? `<span class="text-[11px] px-1.5 py-0.5 rounded-full font-bold" style="background: var(--brand); color: var(--brand-ink)">使用中</span>` : ''}
+                      </div>
+                      <div class="text-xs mt-0.5 truncate" style="color: var(--ink-muted)">${escapeHtml(p.desc)}</div>
+                    </div>
+                  </button>
+                  <button type="button" data-preview-vpack="${p.id}"
+                    class="btn-preview-vpack btn-press px-2.5 py-1.5 rounded-xl text-xs font-bold border shrink-0"
+                    style="background: var(--surface); border-color: var(--border-soft); color: var(--brand)">
+                    🔊 试听
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+        : `
+          <div class="space-y-3.5">
+            <div class="grid grid-cols-2 gap-2">
+              ${VOICE_TAUNTS.map((t) => `
+                <button type="button" data-sheet-taunt="${t.key}" class="btn-sheet-taunt btn-press p-3 rounded-2xl border text-left flex items-center gap-2.5"
+                  style="background: var(--surface-subtle); border-color: var(--border-soft)">
+                  <span class="text-xl leading-none shrink-0">${t.emoji}</span>
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold">${escapeHtml(t.label)}</div>
+                    <div class="text-[11px] truncate mt-0.5" style="color: var(--ink-muted)">全桌语音+弹幕</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+
+            <button type="button" id="btn-sheet-fireworks"
+              class="btn-press w-full py-2.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5"
+              style="background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber)">
+              <span>🎆</span>
+              <span>点燃全桌同步烟花（全员放礼花）</span>
+            </button>
+
+            <div class="flex items-center gap-2 pt-1">
+              <input id="custom-barrage-inp" type="text" maxlength="36" placeholder="输入自定义弹幕，横屏飘过全桌…"
+                class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-sm border focus:outline-none"
+                style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+              <button id="btn-send-custom-barrage" type="button" class="btn-press btn-brand px-4 py-2.5 rounded-xl text-xs font-bold shrink-0">发射</button>
+            </div>
+          </div>
+        `;
+
+    openSheet(
+      tab === 'voice' ? '特色语音风格包' : '牌桌语音嘴炮 & 弹幕',
+      `<div class="space-y-3.5">${tabsHtml}${contentHtml}</div>`,
+      ''
+    );
+
+    document.querySelectorAll('.btn-vitab').forEach((b) => {
+      b.addEventListener('click', () => { tab = b.dataset.vitab; playSfx('tap'); render(); });
     });
-  });
 
-  const sendCustom = async () => {
-    const inp = document.getElementById('custom-barrage-inp');
-    const txt = (inp.value || '').trim();
-    if (!txt) return;
-    await sendInteract({ kind: 'barrage', emoji: '💬', text: txt });
-    closeSheet();
+    if (tab === 'voice') {
+      document.querySelectorAll('.btn-pick-vpack').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.dataset.pickVpack;
+          setVoicePackId(id);
+          if (!isSoundEnabled()) setSoundEnabled(true);
+          previewVoicePack(id);
+          renderApp();
+          render();
+          showToast(`已切换：${getVoicePack(id).name}`);
+        });
+      });
+      document.querySelectorAll('.btn-preview-vpack').forEach((b) => {
+        b.addEventListener('click', () => {
+          if (!isSoundEnabled()) setSoundEnabled(true);
+          previewVoicePack(b.dataset.previewVpack);
+        });
+      });
+    } else {
+      document.querySelectorAll('.btn-sheet-taunt').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const t = VOICE_TAUNTS.find((x) => x.key === btn.dataset.sheetTaunt);
+          if (!t) return;
+          const pool = t.lines[getVoicePackId()] || t.lines.jianghu;
+          const line = pool[Math.floor(Math.random() * pool.length)];
+          await sendInteract({ kind: 'taunt', voiceKey: t.key, emoji: t.emoji, text: line });
+          closeSheet();
+        });
+      });
+      document.getElementById('btn-sheet-fireworks').addEventListener('click', async () => {
+        await sendInteract({ kind: 'fireworks', emoji: '🎆', text: '全桌烟花走起！' });
+        closeSheet();
+      });
+      const sendCustom = async () => {
+        const inp = document.getElementById('custom-barrage-inp');
+        const txt = (inp.value || '').trim();
+        if (!txt) return;
+        await sendInteract({ kind: 'barrage', emoji: '💬', text: txt });
+        closeSheet();
+      };
+      document.getElementById('btn-send-custom-barrage').addEventListener('click', sendCustom);
+      document.getElementById('custom-barrage-inp').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCustom(); });
+    }
   };
-  document.getElementById('btn-send-custom-barrage').addEventListener('click', sendCustom);
-  document.getElementById('custom-barrage-inp').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCustom(); });
+
+  render();
 }
 
 // ============================================================
-// NEW SHEET B: 抽庄 / 摇骰子 / 公池锅底小工具 (TABLE TOOLS SHEET)
+// UPGRADED SHEET B: 抽庄 / 摇骰子 / 命运大转盘 / 锅底
 // ============================================================
 function openToolsSheet() {
+  let pickedPrompt = ROULETTE_PROMPTS[0];
+
   const render = () => {
     openSheet(
-      '牌桌趣味小工具',
+      '牌桌玩法盒（全桌同步）',
       `
-        <div class="space-y-4">
+        <div class="space-y-3.5">
           <div id="tool-live-result">${renderToolResultCard(lastToolResult)}</div>
 
-          <!-- Lucky Dealer Draw -->
-          <div class="p-3.5 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-            <div class="flex items-center justify-between">
-              <div class="text-xs font-bold flex items-center gap-1.5">
-                <span style="color: var(--amber)">${iconSvg('Shuffle', 15)}</span>
-                <span>全桌同步随机抽庄 / 抽先手</span>
-              </div>
-              <span class="text-xs" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</span>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" id="btn-draw-assign" class="btn-press btn-brand py-2.5 rounded-xl text-xs font-bold">随机抽庄家</button>
-              <button type="button" id="btn-draw-only" class="btn-press btn-soft-brand py-2.5 rounded-xl text-xs font-bold">随机点名（买奶茶）</button>
-            </div>
-          </div>
-
-          <!-- Synchronized Dice Roll -->
+          <!-- Synced Party Roulette -->
           <div class="p-3.5 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
             <div class="text-xs font-bold flex items-center gap-1.5">
-              <span style="color: var(--brand)">${iconSvg('Dices', 15)}</span>
-              <span>全桌同步摇骰子（决定座次/惩罚）</span>
+              <span>🎡</span>
+              <span>全桌命运大转盘（随机点名）</span>
             </div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" id="btn-roll-1" class="btn-press py-2.5 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲 摇 1 颗骰子</button>
-              <button type="button" id="btn-roll-2" class="btn-press py-2.5 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲🎲 摇 2 颗骰子</button>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${ROULETTE_PROMPTS.map((pr) => `
+                <button type="button" data-rprompt="${escapeHtml(pr)}" class="btn-rprompt btn-press px-2.5 py-1 rounded-full text-xs font-semibold border"
+                  style="${pickedPrompt === pr ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft); color: var(--ink-muted)'}">${escapeHtml(pr)}</button>
+              `).join('')}
+            </div>
+            <button type="button" id="btn-run-roulette" class="btn-press btn-brand w-full py-2.5 rounded-xl text-xs font-bold">
+              🎡 开始转盘：${escapeHtml(pickedPrompt)}
+            </button>
+          </div>
+
+          <!-- Lucky Dealer Draw & 1-3 Dice -->
+          <div class="grid grid-cols-1 gap-2.5">
+            <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div>
+                <div class="text-xs font-bold flex items-center gap-1.5">
+                  <span style="color: var(--amber)">${iconSvg('Shuffle', 14)}</span>
+                  <span>随机抽庄家</span>
+                </div>
+                <div class="text-xs mt-0.5" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</div>
+              </div>
+              <button type="button" id="btn-draw-assign" class="btn-press btn-soft-brand px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">随机抽庄</button>
+            </div>
+
+            <div class="p-3.5 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div class="text-xs font-bold flex items-center gap-1.5">
+                <span style="color: var(--brand)">${iconSvg('Dices', 14)}</span>
+                <span>同步摇骰子（1~3 颗）</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" id="btn-roll-1" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲 1 颗</button>
+                <button type="button" id="btn-roll-2" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲🎲 2 颗</button>
+                <button type="button" id="btn-roll-3" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲×3 颗</button>
+              </div>
             </div>
           </div>
 
@@ -1597,10 +1712,10 @@ function openToolsSheet() {
           <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
             <div>
               <div class="text-xs font-bold flex items-center gap-1.5">
-                <span style="color: var(--amber)">${iconSvg('Coins', 15)}</span>
-                <span>开启公池 / 锅底栏</span>
+                <span style="color: var(--amber)">${iconSvg('Coins', 14)}</span>
+                <span>公池 / 锅底栏</span>
               </div>
-              <div class="text-xs mt-0.5" style="color: var(--ink-muted)">适合炸金花/彩头局：全员一键下锅底，赢家一键收走</div>
+              <div class="text-xs mt-0.5" style="color: var(--ink-muted)">炸金花/彩头局：全员下锅底，赢家一键端走</div>
             </div>
             <button id="btn-toggle-pot" type="button" role="switch" aria-checked="${Boolean(activeRoom.potEnabled)}" class="shrink-0">
               <span class="switch-track ${activeRoom.potEnabled ? 'on' : ''}">
@@ -1613,15 +1728,22 @@ function openToolsSheet() {
       ''
     );
 
+    document.querySelectorAll('.btn-rprompt').forEach((b) => {
+      b.addEventListener('click', () => { pickedPrompt = b.dataset.rprompt; playSfx('tap'); render(); });
+    });
+    document.getElementById('btn-run-roulette').addEventListener('click', () => {
+      closeSheet();
+      runRoomTool('roulette', { prompt: pickedPrompt });
+    });
     document.getElementById('btn-draw-assign').addEventListener('click', () => runRoomTool('draw_dealer', { assignDealer: true }));
-    document.getElementById('btn-draw-only').addEventListener('click', () => runRoomTool('draw_dealer', { assignDealer: false }));
     document.getElementById('btn-roll-1').addEventListener('click', () => runRoomTool('roll_dice', { count: 1 }));
     document.getElementById('btn-roll-2').addEventListener('click', () => runRoomTool('roll_dice', { count: 2 }));
+    document.getElementById('btn-roll-3').addEventListener('click', () => runRoomTool('roll_dice', { count: 3 }));
     document.getElementById('btn-toggle-pot').addEventListener('click', async () => {
       const ok = await patchRoomSettings({ potEnabled: !activeRoom.potEnabled });
       if (ok) {
         activeRoom.potEnabled = !activeRoom.potEnabled;
-        playChime('tap');
+        playSfx('tap');
         render();
       }
     });
@@ -1749,13 +1871,17 @@ function openInviteQrSheet() {
   });
 }
 
+// ============================================================
+// CLEAN, UNCLUTTERED SINGLE GIVE SHEET (WECHAT PAY STYLE)
+// ============================================================
 function openSingleGiveSheet(fromId, toId) {
   let curFrom = fromId;
   let curTo = toId;
   let rawVal = '';
   let selectedTag = '';
+  let showTags = false;
   let submitting = false;
-  const presets = [1, 2, 5, 10, 20, 50];
+  const presets = [1, 2, 5, 10];
 
   const renderBody = () => {
     const scores = computeScores();
@@ -1769,105 +1895,123 @@ function openSingleGiveSheet(fromId, toId) {
     openSheet(
       '单人给分',
       `
-        <div class="space-y-3.5">
-          <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-            <div class="flex items-center gap-2.5 min-w-0 flex-1">
-              <div class="w-10 h-10 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(fromP.avatar)}</div>
+        <div class="space-y-3">
+          <!-- 1. Clean From -> To Pill -->
+          <div class="px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <div class="w-9 h-9 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(fromP.avatar)}</div>
               <div class="min-w-0">
                 <div class="text-xs font-extrabold truncate">${escapeHtml(fromP.name)}</div>
-                <div id="preview-from-bal" class="text-xs num mt-0.5" style="color: var(--ink-muted)">
+                <div id="preview-from-bal" class="text-[11px] num" style="color: var(--ink-muted)">
                   ${formatSigned(fromCur)}${numVal > 0 ? ` → <strong style="color:${scoreColor(fromCur - numVal)}">${formatSigned(fromCur - numVal)}</strong>` : ''}
                 </div>
               </div>
             </div>
 
             <button type="button" id="btn-swap-dir" title="互换出分/收分方向"
-              class="btn-press btn-soft-brand px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1">
+              class="btn-press btn-soft-brand px-2.5 py-1 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1">
               <span>给</span>
-              ${iconSvg('ArrowLeftRight', 13)}
+              ${iconSvg('ArrowLeftRight', 12)}
             </button>
 
-            <div class="flex items-center justify-end gap-2.5 min-w-0 flex-1 text-right">
+            <div class="flex items-center justify-end gap-2 min-w-0 flex-1 text-right">
               <div class="min-w-0">
                 <div class="text-xs font-extrabold truncate">${escapeHtml(toP.name)}</div>
-                <div id="preview-to-bal" class="text-xs num mt-0.5" style="color: var(--ink-muted)">
+                <div id="preview-to-bal" class="text-[11px] num" style="color: var(--ink-muted)">
                   ${formatSigned(toCur)}${numVal > 0 ? ` → <strong style="color:${scoreColor(toCur + numVal)}">${formatSigned(toCur + numVal)}</strong>` : ''}
                 </div>
               </div>
-              <div class="w-10 h-10 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(toP.avatar)}</div>
+              <div class="w-9 h-9 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(toP.avatar)}</div>
             </div>
           </div>
 
-          <div class="px-4 py-3 rounded-2xl border-2 flex items-baseline justify-between gap-2" style="border-color: var(--brand); background: var(--surface-subtle)">
-            <span class="text-xs font-semibold" style="color: var(--ink-muted)">给分分值</span>
-            <div class="flex items-baseline gap-1.5">
-              <input id="give-amount-input" type="text" inputmode="decimal" value="${escapeHtml(rawVal)}" placeholder="0"
-                class="w-32 text-right text-3xl font-extrabold num bg-transparent focus:outline-none" style="color: var(--ink)" />
-              <span class="text-xs font-medium" style="color: var(--ink-muted)">分</span>
+          <!-- 2. Hero Score Display (no native keyboard popup!) -->
+          <div class="px-4 py-3.5 rounded-2xl border-2 text-center relative" style="border-color: var(--brand); background: var(--surface)">
+            <div class="flex items-baseline justify-center gap-1.5">
+              <span id="give-amount-display" class="text-4xl font-black num tracking-tight leading-none" style="color: ${numVal > 0 ? 'var(--ink)' : 'var(--ink-muted)'}">
+                ${rawVal ? escapeHtml(rawVal) : '0'}
+              </span>
+              <span class="text-sm font-bold" style="color: var(--ink-muted)">分</span>
             </div>
-          </div>
-
-          <div class="flex items-center gap-1.5 flex-wrap">
-            ${presets.map((v) => `
-              <button type="button" data-preset="${v}" class="btn-preset btn-press flex-1 min-w-[44px] py-1.5 rounded-xl text-xs font-bold border" style="border-color: var(--border-soft); background: var(--surface-subtle)">+${v}</button>
-            `).join('')}
-            <button type="button" id="btn-double-val" class="btn-press px-2.5 py-1.5 rounded-xl text-xs font-extrabold badge-host">×2</button>
-          </div>
-
-          <div class="grid grid-cols-4 gap-2 select-none">
-            ${['1','2','3','⌫','4','5','6','清零','7','8','9','.','0','00'].map((k) => {
-              const isOp = k === '⌫' || k === '清零';
-              const colSpan = k === '0' ? 'col-span-2' : '';
-              return `
-                <button type="button" data-key="${k}" class="btn-key btn-press ${colSpan} h-11 rounded-xl font-bold ${isOp ? 'text-xs' : 'keypad-key text-base'}"
-                  style="${isOp ? 'background: var(--surface-subtle); color: var(--ink-muted)' : ''}">${k}</button>
-              `;
-            }).join('')}
-            <button type="button" id="btn-confirm-give" ${numVal <= 0 || submitting ? 'disabled' : ''}
-              class="btn-press btn-brand h-11 rounded-xl text-sm font-bold">
-              ${submitting ? '…' : '确认'}
+            <button type="button" id="btn-toggle-gtags"
+              class="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors"
+              style="${selectedTag ? 'background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">
+              <span>${selectedTag ? `牌型：${escapeHtml(selectedTag)}` : '+ 牌型备注（可选）'}</span>
+              ${iconSvg('ChevronDown', 11)}
             </button>
           </div>
 
-          <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-            <span class="text-xs" style="color: var(--ink-muted)">牌型:</span>
-            ${QUICK_TAGS.slice(0, 6).map((t) => `
-              <button type="button" data-g-tag="${t}" class="btn-g-tag btn-press px-2.5 py-1 rounded-full text-xs font-semibold border"
-                style="${selectedTag === t ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">${t}</button>
+          <!-- Optional Collapsible Tag Row -->
+          ${showTags ? `
+            <div class="flex items-center justify-center gap-1.5 flex-wrap">
+              ${QUICK_TAGS.map((t) => `
+                <button type="button" data-g-tag="${t}" class="btn-g-tag btn-press px-3 py-1 rounded-full text-xs font-semibold border"
+                  style="${selectedTag === t ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">${t}</button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <!-- 3. Single Airy Quick-Add Row -->
+          <div class="grid grid-cols-5 gap-1.5">
+            ${presets.map((v) => `
+              <button type="button" data-preset="${v}" class="btn-preset btn-press py-2 rounded-xl text-xs font-extrabold border" style="border-color: var(--border-soft); background: var(--surface-subtle)">+${v}</button>
             `).join('')}
+            <button type="button" id="btn-double-val" class="btn-press py-2 rounded-xl text-xs font-extrabold badge-host">×2</button>
+          </div>
+
+          <!-- 4. WeChat Pay Style 3+1 Keypad (Tall Confirm Button) -->
+          <div class="grid grid-cols-4 gap-2 select-none">
+            <button type="button" data-key="1" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">1</button>
+            <button type="button" data-key="2" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">2</button>
+            <button type="button" data-key="3" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">3</button>
+            <button type="button" data-key="清零" class="btn-key btn-press h-12 rounded-xl text-xs font-bold" style="background: var(--surface-subtle); color: var(--ink-muted)">清零</button>
+
+            <button type="button" data-key="4" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">4</button>
+            <button type="button" data-key="5" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">5</button>
+            <button type="button" data-key="6" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">6</button>
+            <button type="button" id="btn-confirm-give" ${numVal <= 0 || submitting ? 'disabled' : ''}
+              class="btn-press btn-brand row-span-3 rounded-2xl text-sm font-extrabold flex flex-col items-center justify-center gap-1">
+              ${iconSvg('Send', 16)}
+              <span>${submitting ? '…' : '确认'}</span>
+            </button>
+
+            <button type="button" data-key="7" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">7</button>
+            <button type="button" data-key="8" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">8</button>
+            <button type="button" data-key="9" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">9</button>
+
+            <button type="button" data-key="." class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">.</button>
+            <button type="button" data-key="0" class="btn-key btn-press keypad-key h-12 rounded-xl text-lg font-bold">0</button>
+            <button type="button" data-key="⌫" class="btn-key btn-press keypad-key h-12 rounded-xl text-base font-bold" style="color: var(--ink-muted)">⌫</button>
           </div>
         </div>
       `,
       ''
     );
 
-    const inp = document.getElementById('give-amount-input');
+    const dispEl = document.getElementById('give-amount-display');
     const confirmBtn = document.getElementById('btn-confirm-give');
     const fromBalEl = document.getElementById('preview-from-bal');
     const toBalEl = document.getElementById('preview-to-bal');
 
     const syncDisplay = () => {
-      inp.value = rawVal;
       const v = round2(Number(rawVal) || 0);
-      confirmBtn.disabled = !(v > 0) || submitting;
+      if (dispEl) {
+        dispEl.textContent = rawVal || '0';
+        dispEl.style.color = v > 0 ? 'var(--ink)' : 'var(--ink-muted)';
+      }
+      if (confirmBtn) confirmBtn.disabled = !(v > 0) || submitting;
       if (fromBalEl) fromBalEl.innerHTML = `${formatSigned(fromCur)}${v > 0 ? ` → <strong style="color:${scoreColor(fromCur - v)}">${formatSigned(fromCur - v)}</strong>` : ''}`;
       if (toBalEl) toBalEl.innerHTML = `${formatSigned(toCur)}${v > 0 ? ` → <strong style="color:${scoreColor(toCur + v)}">${formatSigned(toCur + v)}</strong>` : ''}`;
     };
 
-    inp.addEventListener('input', () => {
-      rawVal = inp.value.replace(/[^\d.]/g, '');
-      const parts = rawVal.split('.');
-      if (parts.length > 2) rawVal = parts[0] + '.' + parts.slice(1).join('');
-      syncDisplay();
-    });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && round2(Number(rawVal) || 0) > 0) submit(); });
-    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; playChime('tap'); renderBody(); });
+    document.getElementById('btn-swap-dir').addEventListener('click', () => { [curFrom, curTo] = [curTo, curFrom]; playSfx('tap'); renderBody(); });
+    document.getElementById('btn-toggle-gtags').addEventListener('click', () => { showTags = !showTags; playSfx('tap'); renderBody(); });
     document.querySelectorAll('.btn-preset').forEach((btn) => {
-      btn.addEventListener('click', () => { rawVal = String(round2((Number(rawVal) || 0) + Number(btn.dataset.preset))); playChime('tap'); syncDisplay(); });
+      btn.addEventListener('click', () => { rawVal = String(round2((Number(rawVal) || 0) + Number(btn.dataset.preset))); playSfx('tap'); syncDisplay(); });
     });
     document.getElementById('btn-double-val').addEventListener('click', () => {
       const cur = round2(Number(rawVal) || 0);
-      if (cur > 0) { rawVal = String(round2(cur * 2)); playChime('tap'); syncDisplay(); }
+      if (cur > 0) { rawVal = String(round2(cur * 2)); playSfx('tap'); syncDisplay(); }
     });
     document.querySelectorAll('.btn-key').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1876,15 +2020,20 @@ function openSingleGiveSheet(fromId, toId) {
         else if (k === '清零') rawVal = '';
         else if (k === '.') { if (!rawVal.includes('.')) rawVal = (rawVal || '0') + '.'; }
         else {
-          if ((rawVal === '' || rawVal === '0') && (k === '0' || k === '00')) rawVal = '0';
+          if (rawVal === '0' && k === '0') rawVal = '0';
           else if (rawVal.length < 7) rawVal = rawVal === '0' ? k : rawVal + k;
         }
-        playChime('tap');
+        playSfx('tap');
         syncDisplay();
       });
     });
     document.querySelectorAll('.btn-g-tag').forEach((btn) => {
-      btn.addEventListener('click', () => { selectedTag = selectedTag === btn.dataset.gTag ? '' : btn.dataset.gTag; playChime('tap'); renderBody(); });
+      btn.addEventListener('click', () => {
+        selectedTag = selectedTag === btn.dataset.gTag ? '' : btn.dataset.gTag;
+        showTags = false;
+        playSfx('tap');
+        renderBody();
+      });
     });
 
     const submit = async () => {
@@ -1903,7 +2052,9 @@ function openSingleGiveSheet(fromId, toId) {
   renderBody();
 }
 
-// UPGRADED BATCH SHEET: 我给大家分 / 大家给我分 / 1v3 炸弹春天快算
+// ============================================================
+// CLEAN, SPACIOUS BATCH & 1v3 SHEET
+// ============================================================
 function openBatchGiveSheet(initialMode) {
   let mode = initialMode || 'give'; // give | collect | ovt
   const seats = getSeats();
@@ -1911,6 +2062,7 @@ function openBatchGiveSheet(initialMode) {
   const amounts = {};
   others.forEach((s) => { amounts[s.id] = ''; });
   let selectedTag = '';
+  let showBatchTags = false;
   let submitting = false;
 
   // 1v3 quick calc state
@@ -1929,9 +2081,9 @@ function openBatchGiveSheet(initialMode) {
     const tabsHtml = `
       <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
         <button type="button" data-bmode="give" class="btn-bmode py-2 rounded-xl font-bold"
-          style="${mode === 'give' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">我给大家分</button>
+          style="${mode === 'give' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">我给多人</button>
         <button type="button" data-bmode="collect" class="btn-bmode py-2 rounded-xl font-bold"
-          style="${mode === 'collect' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">大家给我分</button>
+          style="${mode === 'collect' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">多人给我</button>
         <button type="button" data-bmode="ovt" class="btn-bmode py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1"
           style="${mode === 'ovt' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">${iconSvg('Swords', 13)}<span>1v3快算</span></button>
       </div>
@@ -1945,12 +2097,12 @@ function openBatchGiveSheet(initialMode) {
       const farmerDelta = round2((ovtLandlordWins ? -1 : 1) * unit);
 
       openSheet(
-        '1v3 翻倍快算（斗地主/独打）',
+        '1v3 翻倍快算',
         `
           <div class="space-y-3.5">
             ${tabsHtml}
-            <div class="space-y-1.5">
-              <div class="text-xs font-medium" style="color: var(--ink-muted)">1. 选择本局地主 / 庄家</div>
+            <div class="space-y-2">
+              <div class="text-xs font-semibold" style="color: var(--ink-muted)">选出本局地主 / 独打方</div>
               <div class="grid grid-cols-2 gap-2">
                 ${seats.map((s) => {
                   const isLL = s.id === ovtLandlordId;
@@ -1970,29 +2122,29 @@ function openBatchGiveSheet(initialMode) {
 
             <div class="grid grid-cols-2 gap-2">
               <button type="button" data-ovt-win="1" class="btn-ovt-win btn-press py-2.5 rounded-xl text-xs font-bold border-2"
-                style="${ovtLandlordWins ? 'border-color: var(--pos-red); background: var(--pos-red-soft); color: var(--pos-red)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">庄家胜（1收多）</button>
+                style="${ovtLandlordWins ? 'border-color: var(--pos-red); background: var(--pos-red-soft); color: var(--pos-red)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">地主胜（1收多）</button>
               <button type="button" data-ovt-win="0" class="btn-ovt-win btn-press py-2.5 rounded-xl text-xs font-bold border-2"
                 style="${!ovtLandlordWins ? 'border-color: var(--neg-green); background: var(--neg-green-soft); color: var(--neg-green)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">闲家胜（1赔多）</button>
             </div>
 
-            <div class="p-3 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <div class="p-3.5 rounded-2xl border space-y-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
               <div class="flex items-center justify-between gap-2 text-xs">
-                <span style="color: var(--ink-muted)">底分:</span>
-                <div class="flex items-center gap-1 flex-wrap">
+                <span class="font-semibold" style="color: var(--ink-muted)">底分</span>
+                <div class="flex items-center gap-1.5">
                   ${[1, 2, 3, 5, 10].map((b) => `
-                    <button type="button" data-ovt-base="${b}" class="btn-ovt-base btn-press px-2.5 py-1 rounded-lg font-bold border"
+                    <button type="button" data-ovt-base="${b}" class="btn-ovt-base btn-press w-9 py-1 rounded-lg font-bold border"
                       style="${Number(ovtBase) === b ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft)'}">${b}</button>
                   `).join('')}
                 </div>
               </div>
-              <div class="flex items-center justify-between gap-2 text-xs pt-2 border-t" style="border-color: var(--border-soft)">
-                <div class="inline-flex items-center gap-1.5">
-                  <span style="color: var(--ink-muted)">💣 炸弹:</span>
-                  <button type="button" id="btn-ovt-bminus" class="w-6 h-6 rounded-lg border font-bold" style="background: var(--surface); border-color: var(--border-soft)">−</button>
-                  <span class="font-extrabold num min-w-[18px] text-center">${ovtBombs}</span>
-                  <button type="button" id="btn-ovt-bplus" class="w-6 h-6 rounded-lg border font-bold" style="background: var(--surface); border-color: var(--border-soft)">+</button>
+              <div class="flex items-center justify-between gap-2 text-xs pt-2.5 border-t" style="border-color: var(--border-soft)">
+                <div class="inline-flex items-center gap-2">
+                  <span class="font-semibold" style="color: var(--ink-muted)">💣 炸弹</span>
+                  <button type="button" id="btn-ovt-bminus" class="btn-press w-7 h-7 rounded-lg border font-bold flex items-center justify-center" style="background: var(--surface); border-color: var(--border-soft)">${iconSvg('Minus', 13)}</button>
+                  <span class="font-extrabold text-sm num min-w-[18px] text-center">${ovtBombs}</span>
+                  <button type="button" id="btn-ovt-bplus" class="btn-press w-7 h-7 rounded-lg border font-bold flex items-center justify-center" style="background: var(--surface); border-color: var(--border-soft)">${iconSvg('Plus', 13)}</button>
                 </div>
-                <button type="button" id="btn-ovt-spring" class="btn-press px-3 py-1 rounded-lg font-bold border"
+                <button type="button" id="btn-ovt-spring" class="btn-press px-3 py-1.5 rounded-xl font-bold border"
                   style="${ovtSpring ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft)'}">🌸 春天 ×2</button>
               </div>
             </div>
@@ -2000,7 +2152,7 @@ function openBatchGiveSheet(initialMode) {
         `,
         `
           <div class="mr-auto text-xs">
-            <span style="color: var(--ink-muted)">总倍数 ×${mult} · 庄家</span>
+            <span style="color: var(--ink-muted)">×${mult} 倍 · 庄家</span>
             <strong class="text-sm num ml-1" style="color:${scoreColor(llDelta)}">${formatSigned(llDelta)} 分</strong>
           </div>
           <button type="button" id="btn-ovt-submit" ${unit <= 0 || submitting ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2.5 rounded-xl text-xs font-bold">
@@ -2010,20 +2162,20 @@ function openBatchGiveSheet(initialMode) {
       );
 
       document.querySelectorAll('.btn-bmode').forEach((b) => {
-        b.addEventListener('click', () => { mode = b.dataset.bmode; playChime('tap'); renderBody(); });
+        b.addEventListener('click', () => { mode = b.dataset.bmode; playSfx('tap'); renderBody(); });
       });
       document.querySelectorAll('.btn-ovt-ll').forEach((b) => {
-        b.addEventListener('click', () => { ovtLandlordId = b.dataset.ovtLl; playChime('tap'); renderBody(); });
+        b.addEventListener('click', () => { ovtLandlordId = b.dataset.ovtLl; playSfx('tap'); renderBody(); });
       });
       document.querySelectorAll('.btn-ovt-win').forEach((b) => {
-        b.addEventListener('click', () => { ovtLandlordWins = b.dataset.ovtWin === '1'; playChime('tap'); renderBody(); });
+        b.addEventListener('click', () => { ovtLandlordWins = b.dataset.ovtWin === '1'; playSfx('tap'); renderBody(); });
       });
       document.querySelectorAll('.btn-ovt-base').forEach((b) => {
-        b.addEventListener('click', () => { ovtBase = Number(b.dataset.ovtBase); playChime('tap'); renderBody(); });
+        b.addEventListener('click', () => { ovtBase = Number(b.dataset.ovtBase); playSfx('tap'); renderBody(); });
       });
-      document.getElementById('btn-ovt-bminus').addEventListener('click', () => { ovtBombs = Math.max(0, ovtBombs - 1); playChime('tap'); renderBody(); });
-      document.getElementById('btn-ovt-bplus').addEventListener('click', () => { ovtBombs = Math.min(8, ovtBombs + 1); playChime('tap'); renderBody(); });
-      document.getElementById('btn-ovt-spring').addEventListener('click', () => { ovtSpring = !ovtSpring; playChime('tap'); renderBody(); });
+      document.getElementById('btn-ovt-bminus').addEventListener('click', () => { ovtBombs = Math.max(0, ovtBombs - 1); playSfx('tap'); renderBody(); });
+      document.getElementById('btn-ovt-bplus').addEventListener('click', () => { ovtBombs = Math.min(8, ovtBombs + 1); playSfx('tap'); renderBody(); });
+      document.getElementById('btn-ovt-spring').addEventListener('click', () => { ovtSpring = !ovtSpring; playSfx('tap'); renderBody(); });
       document.getElementById('btn-ovt-submit').addEventListener('click', async () => {
         if (unit <= 0 || submitting) return;
         const items = othersOfLL.map((f) =>
@@ -2047,59 +2199,76 @@ function openBatchGiveSheet(initialMode) {
     const selfAfter = round2(selfCur + (isGive ? -total : total));
 
     openSheet(
-      isGive ? '批量给分' : '赢家一键收分',
+      isGive ? '我给多人分' : '多人给我分',
       `
         <div class="space-y-3.5">
           ${tabsHtml}
 
+          <!-- Clean One-Line Uniform Quick-Fill -->
           <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="shrink-0" style="color: var(--ink-muted)">全员同分:</span>
-            <div class="flex items-center gap-1.5 flex-wrap justify-end">
+            <span class="font-semibold shrink-0" style="color: var(--ink-muted)">全员同分</span>
+            <div class="flex items-center gap-1.5">
               ${[1, 2, 5, 10, 20].map((v) => `
-                <button type="button" data-uni="${v}" class="btn-uni btn-press px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--border-soft); background: var(--surface-subtle)">${v}</button>
+                <button type="button" data-uni="${v}" class="btn-uni btn-press px-2.5 py-1.5 rounded-lg border font-bold" style="border-color: var(--border-soft); background: var(--surface-subtle)">${v}</button>
               `).join('')}
-              <button type="button" id="btn-uni-clear" class="btn-press px-2 py-1 rounded-lg" style="background: var(--surface-subtle); color: var(--ink-muted)">清零</button>
+              <button type="button" id="btn-uni-clear" class="btn-press px-2 py-1.5 rounded-lg font-medium" style="color: var(--ink-muted)">清零</button>
             </div>
           </div>
 
+          <!-- Spacious Player Rows with Clean - [Input] + Stepper -->
           <div class="space-y-2">
-            ${others.map((p) => `
-              <div class="p-2.5 rounded-2xl border flex items-center justify-between gap-2" style="border-color: var(--border-soft); background: var(--surface-subtle)">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <div class="w-9 h-9 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(p.avatar)}</div>
-                  <div class="min-w-0">
-                    <div class="text-sm font-bold truncate">${escapeHtml(p.name)}</div>
-                    <div class="text-xs num" style="color: var(--ink-muted)">当前 ${formatSigned(scores[p.id] || 0)}</div>
+            ${others.map((p) => {
+              const valNum = round2(Number(amounts[p.id]) || 0);
+              return `
+                <div class="px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-3" style="border-color: ${valNum > 0 ? 'color-mix(in srgb, var(--brand) 38%, var(--border-soft))' : 'var(--border-soft)'}; background: var(--surface-subtle)">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-xl overflow-hidden border shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(p.avatar)}</div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold truncate">${escapeHtml(p.name)}</div>
+                      <div class="text-xs num" style="color: var(--ink-muted)">当前 ${formatSigned(scores[p.id] || 0)}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" data-b-step-id="${escapeHtml(p.id)}" data-b-step="-1"
+                      class="btn-b-step btn-press w-8 h-9 rounded-xl border flex items-center justify-center"
+                      style="border-color: var(--border-soft); background: var(--surface); color: var(--ink-muted)">${iconSvg('Minus', 14)}</button>
+                    <input type="number" inputmode="decimal" step="any" min="0" data-b-inp="${escapeHtml(p.id)}" value="${escapeHtml(amounts[p.id])}" placeholder="0"
+                      class="b-inp w-16 h-9 px-2 rounded-xl text-center text-base font-extrabold num border focus:outline-none"
+                      style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)" />
+                    <button type="button" data-b-step-id="${escapeHtml(p.id)}" data-b-step="1"
+                      class="btn-b-step btn-press w-8 h-9 rounded-xl border flex items-center justify-center"
+                      style="border-color: var(--border-soft); background: var(--surface); color: var(--brand)">${iconSvg('Plus', 14)}</button>
                   </div>
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
-                  ${[1, 5, 10].map((step) => `
-                    <button type="button" data-b-add-id="${escapeHtml(p.id)}" data-b-add-val="${step}" class="btn-b-add btn-press px-2 py-1 rounded-lg border text-xs font-semibold" style="border-color: var(--border-soft); background: var(--surface); color: var(--ink-muted)">+${step}</button>
-                  `).join('')}
-                  <input type="number" step="any" min="0" data-b-inp="${escapeHtml(p.id)}" value="${escapeHtml(amounts[p.id])}" placeholder="0"
-                    class="b-inp w-16 h-8 px-2 rounded-lg text-center text-sm font-extrabold num border focus:outline-none"
-                    style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)" />
-                </div>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
 
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-xs" style="color: var(--ink-muted)">牌型:</span>
-            ${QUICK_TAGS.slice(0, 6).map((t) => `
-              <button type="button" data-bt="${t}" class="btn-bt btn-press px-2.5 py-1 rounded-full text-xs font-semibold border"
-                style="${selectedTag === t ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">${t}</button>
-            `).join('')}
+          <!-- Optional Collapsible Tag -->
+          <div class="flex flex-col items-center gap-2">
+            <button type="button" id="btn-toggle-btags" class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border"
+              style="${selectedTag ? 'background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand)' : 'background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)'}">
+              <span>${selectedTag ? `牌型：${escapeHtml(selectedTag)}` : '+ 添加牌型备注（可选）'}</span>
+              ${iconSvg('ChevronDown', 12)}
+            </button>
+            ${showBatchTags ? `
+              <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                ${QUICK_TAGS.map((t) => `
+                  <button type="button" data-bt="${t}" class="btn-bt btn-press px-3 py-1 rounded-full text-xs font-semibold border"
+                    style="${selectedTag === t ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink-muted)'}">${t}</button>
+                `).join('')}
+              </div>
+            ` : ''}
           </div>
         </div>
       `,
       `
         <div class="mr-auto text-xs space-y-0.5">
           <div>
-            <span style="color: var(--ink-muted)">${escapeHtml(selfP.name)} 合计：</span>
-            <strong id="batch-total-text" class="text-sm num" style="color:${scoreColor(isGive ? -total : total)}">${total > 0 ? formatSigned(isGive ? -total : total) : '0'} 分</strong>
+            <span style="color: var(--ink-muted)">${escapeHtml(selfP.name)} 合计</span>
+            <strong id="batch-total-text" class="text-sm num ml-1" style="color:${scoreColor(isGive ? -total : total)}">${total > 0 ? formatSigned(isGive ? -total : total) : '0'} 分</strong>
           </div>
-          <div id="batch-after-text" class="num" style="color: var(--ink-muted)">给分后 ${formatSigned(selfAfter)} 分</div>
+          <div id="batch-after-text" class="num" style="color: var(--ink-muted)">记分后 ${formatSigned(selfAfter)} 分</div>
         </div>
         <button type="button" id="btn-batch-submit" ${total <= 0 || submitting ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2.5 rounded-xl text-xs font-bold">
           ${submitting ? '提交中…' : isGive ? '确认给分' : '确认收分'}
@@ -2114,31 +2283,44 @@ function openBatchGiveSheet(initialMode) {
       const afterEl = document.getElementById('batch-after-text');
       const btn = document.getElementById('btn-batch-submit');
       if (el) { el.textContent = `${t > 0 ? formatSigned(isGive ? -t : t) : '0'} 分`; el.style.color = scoreColor(isGive ? -t : t); }
-      if (afterEl) afterEl.textContent = `给分后 ${formatSigned(after)} 分`;
+      if (afterEl) afterEl.textContent = `记分后 ${formatSigned(after)} 分`;
       if (btn) btn.disabled = !(t > 0) || submitting;
     };
 
     document.querySelectorAll('.btn-bmode').forEach((b) => {
-      b.addEventListener('click', () => { mode = b.dataset.bmode; playChime('tap'); renderBody(); });
+      b.addEventListener('click', () => { mode = b.dataset.bmode; playSfx('tap'); renderBody(); });
     });
     document.querySelectorAll('.btn-uni').forEach((b) => {
-      b.addEventListener('click', () => { others.forEach((p) => { amounts[p.id] = b.dataset.uni; }); playChime('tap'); renderBody(); });
+      b.addEventListener('click', () => { others.forEach((p) => { amounts[p.id] = b.dataset.uni; }); playSfx('tap'); renderBody(); });
     });
     document.getElementById('btn-uni-clear').addEventListener('click', () => {
-      others.forEach((p) => { amounts[p.id] = ''; }); playChime('tap'); renderBody();
+      others.forEach((p) => { amounts[p.id] = ''; }); playSfx('tap'); renderBody();
     });
-    document.querySelectorAll('.btn-b-add').forEach((b) => {
+    document.querySelectorAll('.btn-b-step').forEach((b) => {
       b.addEventListener('click', () => {
-        const id = b.dataset.bAddId;
-        amounts[id] = String(round2((Number(amounts[id]) || 0) + Number(b.dataset.bAddVal)));
-        playChime('tap'); renderBody();
+        const id = b.dataset.bStepId;
+        const delta = Number(b.dataset.bStep);
+        const next = Math.max(0, round2((Number(amounts[id]) || 0) + delta));
+        amounts[id] = next > 0 ? String(next) : '';
+        playSfx('tap');
+        renderBody();
       });
     });
     document.querySelectorAll('.b-inp').forEach((inp) => {
       inp.addEventListener('input', () => { amounts[inp.dataset.bInp] = inp.value; refreshTotal(); });
     });
+    document.getElementById('btn-toggle-btags').addEventListener('click', () => {
+      showBatchTags = !showBatchTags;
+      playSfx('tap');
+      renderBody();
+    });
     document.querySelectorAll('.btn-bt').forEach((b) => {
-      b.addEventListener('click', () => { selectedTag = selectedTag === b.dataset.bt ? '' : b.dataset.bt; playChime('tap'); renderBody(); });
+      b.addEventListener('click', () => {
+        selectedTag = selectedTag === b.dataset.bt ? '' : b.dataset.bt;
+        showBatchTags = false;
+        playSfx('tap');
+        renderBody();
+      });
     });
     document.getElementById('btn-batch-submit').addEventListener('click', async () => {
       if (submitting) return;
@@ -2407,7 +2589,7 @@ function buildTrendAndAwardsHtml() {
   `;
 }
 
-// UPGRADED SEAT PROFILE & INTERACTION SHEET (催牌 / 送鲜花 / 扔番茄 / 设庄家 / 改资料)
+// UPGRADED SEAT PROFILE & 6-PROP COMBO LAUNCHER
 function openSeatProfileSheet(seatId) {
   const s = getSeat(seatId);
   if (!s) return;
@@ -2415,22 +2597,26 @@ function openSeatProfileSheet(seatId) {
   const canEdit = isSelf || (s.isVirtual && isHost());
   const isDealer = activeRoom.dealerId === s.id;
   let chosenAvatar = s.avatar;
+  let localCombo = { id: '', count: 0 };
 
   const renderBody = () => {
     openSheet(
-      isSelf ? '我的资料与庄家标记' : `与 ${s.name} 互动`,
+      isSelf ? '我的资料与庄家标记' : `整蛊 / 互动 · ${s.name}`,
       `
         <div class="space-y-4">
           ${!isSelf ? `
-            <!-- Fun Interactive Props for Other Players -->
-            <div class="space-y-2">
-              <div class="text-xs font-semibold" style="color: var(--ink-muted)">趣味互动（对方手机实时弹出）</div>
-              <div class="grid grid-cols-4 gap-2">
+            <!-- 6-Prop Combo Launcher (Stays open so you can combo spam!) -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-semibold" style="color: var(--ink-muted)">点道具飞屏暴击（连点可触发连击！）</span>
+                <span id="poke-combo-hint" class="font-extrabold" style="color: var(--pos-red)">${localCombo.count >= 2 ? `🔥 ${localCombo.count} 连击中!` : ''}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
                 ${POKE_PROPS.map((p, idx) => `
-                  <button type="button" data-poke-idx="${idx}" class="btn-poke btn-press p-2.5 rounded-2xl border flex flex-col items-center gap-1"
+                  <button type="button" data-poke-idx="${idx}" class="btn-poke btn-press p-3 rounded-2xl border flex flex-col items-center gap-1.5"
                     style="background: var(--surface-subtle); border-color: var(--border-soft)">
-                    <span class="text-2xl leading-none">${p.emoji}</span>
-                    <span class="text-xs font-semibold">${p.label}</span>
+                    <span class="text-3xl leading-none">${p.emoji}</span>
+                    <span class="text-xs font-bold">${p.label}</span>
                   </button>
                 `).join('')}
               </div>
@@ -2482,10 +2668,18 @@ function openSeatProfileSheet(seatId) {
     document.querySelectorAll('.btn-poke').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const prop = POKE_PROPS[Number(btn.dataset.pokeIdx)];
-        if (prop) {
-          await sendInteract({ kind: 'poke', emoji: prop.emoji, text: prop.text, targetId: s.id });
-          closeSheet();
-        }
+        if (!prop) return;
+        if (localCombo.id === prop.id) localCombo.count++;
+        else localCombo = { id: prop.id, count: 1 };
+        const hint = document.getElementById('poke-combo-hint');
+        if (hint) hint.textContent = localCombo.count >= 2 ? `🔥 ${prop.emoji} ${localCombo.count} 连击中!` : `已发出 ${prop.emoji}，连点可连击`;
+        await sendInteract({
+          kind: 'poke',
+          propType: prop.id,
+          emoji: prop.emoji,
+          text: prop.label,
+          targetId: s.id
+        });
       });
     });
 

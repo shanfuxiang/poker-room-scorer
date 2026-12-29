@@ -466,7 +466,10 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Real-time Table Interactions: Barrage / Poke / Throw Props
+// Track per-actor combo streak for rapid prop throws
+const interactCombos = new Map();
+
+// Real-time Table Interactions: Barrage / Voice Taunts / Combo Props / Fireworks
 app.post('/api/rooms/:code/interact', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -477,24 +480,43 @@ app.post('/api/rooms/:code/interact', (req, res) => {
 
   const now = Date.now();
   const lastAt = interactCooldown.get(actorId) || 0;
-  if (now - lastAt < 700) {
-    return res.status(429).json({ error: '手速太快啦，歇半秒再发' });
+  if (now - lastAt < 240) {
+    return res.status(429).json({ error: '手速太快啦，慢半拍~' });
   }
   interactCooldown.set(actorId, now);
 
-  const kind = req.body?.kind === 'poke' ? 'poke' : 'barrage';
+  const allowedKinds = new Set(['poke', 'taunt', 'fireworks', 'barrage']);
+  const kind = allowedKinds.has(req.body?.kind) ? req.body.kind : 'barrage';
+  const propType = cleanStr(req.body?.propType, 24, kind);
+  const voiceKey = cleanStr(req.body?.voiceKey, 32);
   const emoji = cleanStr(req.body?.emoji, 8, '💬');
-  const text = cleanStr(req.body?.text, 36);
+  const text = cleanStr(req.body?.text, 40);
   const targetId = cleanStr(req.body?.targetId, 64);
   const target = targetId ? room.seats.find((s) => s.id === targetId) : null;
 
-  if (!text && !emoji) return res.status(400).json({ error: '互动内容为空' });
+  if (!text && !emoji && kind !== 'fireworks') {
+    return res.status(400).json({ error: '互动内容为空' });
+  }
+
+  let combo = 1;
+  if (kind === 'poke' && target) {
+    const comboKey = `${room.roomCode}:${actor.id}:${target.id}:${propType}`;
+    const prev = interactCombos.get(comboKey);
+    if (prev && now - prev.ts < 3200) {
+      combo = Math.min(99, prev.count + 1);
+    }
+    interactCombos.set(comboKey, { count: combo, ts: now });
+  }
 
   const event = {
     id: 'ev_' + now + '_' + Math.random().toString(36).slice(2, 5),
     kind,
+    propType,
+    voiceKey,
+    combo,
     actorId: actor.id,
     actorName: actor.name,
+    actorAvatar: actor.avatar,
     targetId: target ? target.id : null,
     targetName: target ? target.name : null,
     emoji,
@@ -506,7 +528,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
   res.json({ ok: true, event });
 });
 
-// Real-time Synced Table Mini-Games: Random Dealer Draw & Dice Roll
+// Real-time Synced Table Mini-Games: Random Dealer Draw, Dice Roll (1-3), Party Roulette
 app.post('/api/rooms/:code/tool', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -545,7 +567,7 @@ app.post('/api/rooms/:code/tool', (req, res) => {
   }
 
   if (action === 'roll_dice') {
-    const count = Math.max(1, Math.min(2, Number(req.body?.count) || 2));
+    const count = Math.max(1, Math.min(3, Number(req.body?.count) || 2));
     const dice = Array.from({ length: count }, () => Math.floor(Math.random() * 6) + 1);
     const sum = dice.reduce((a, b) => a + b, 0);
     const payload = {
@@ -556,6 +578,25 @@ app.post('/api/rooms/:code/tool', (req, res) => {
       actorName: actor.name,
       dice,
       sum,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  if (action === 'roulette') {
+    if (!room.seats.length) return res.status(400).json({ error: '房间暂无玩家' });
+    const winner = room.seats[Math.floor(Math.random() * room.seats.length)];
+    const prompt = cleanStr(req.body?.prompt, 24, '谁请喝奶茶');
+    const payload = {
+      type: 'tool_result',
+      tool: 'roulette',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      winnerId: winner.id,
+      winnerName: winner.name,
+      prompt,
       ts: now
     };
     broadcastToRoom(room.roomCode, payload);

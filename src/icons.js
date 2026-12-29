@@ -29,7 +29,12 @@ import {
   BellRing,
   Swords,
   Zap,
-  Shuffle
+  Shuffle,
+  Megaphone,
+  PartyPopper,
+  Plus,
+  Minus,
+  ChevronDown
 } from 'lucide';
 
 export const ICONS = {
@@ -63,7 +68,12 @@ export const ICONS = {
   BellRing,
   Swords,
   Zap,
-  Shuffle
+  Shuffle,
+  Megaphone,
+  PartyPopper,
+  Plus,
+  Minus,
+  ChevronDown
 };
 
 export function iconSvg(name, size = 16, extraClass = '', strokeWidth = 2) {
