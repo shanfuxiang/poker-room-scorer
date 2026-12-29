@@ -1867,5 +1867,50 @@ export function announceToolFx(msg) {
 
     const line = pickPackLine(`tool_roulette_${kind}`, roulettePool, pack.id);
     setTimeout(() => speakLine(line), 200);
+  } else if (msg.tool === 'rotate_dealer') {
+    playSfx('coin');
+    const w = msg.winnerName || '下家';
+    const line = pickPackLine('tool_rotate_dealer', {
+      jianghu: [
+        `顺时针轮庄！本局有请 ${w} 接棒坐庄！`,
+        `风水轮流转，庄位来到 ${w} 啦，请发牌！`
+      ],
+      roast: [
+        `顺时针交接完毕！${w} 上岗坐庄，大家记得重点照顾！`,
+        `轮到 ${w} 当庄啦，请开始你的表演！`
+      ],
+      drama: [
+        `交接仪式完成！有请新庄家 ${w} 霸气登场！`,
+        `庄位顺移给到 ${w}，这把给我稳稳拿捏！`
+      ],
+      hype: [
+        `庄位顺时针轮转！${w} 正式接管本局庄位！`,
+        `新一轮开启！有请 ${w} 坐镇庄位！`
+      ],
+      classic: [`顺时针轮庄，现在由 ${w} 坐庄`]
+    }, pack.id);
+    setTimeout(() => speakLine(line), 160);
+  } else if (msg.tool === 'countdown') {
+    playSfx('bell');
+    const a = msg.actorName || '牌友';
+    const sec = msg.seconds || 30;
+    const line = pickPackLine('tool_countdown', {
+      jianghu: [`${a} 发起 ${sec} 秒出牌倒计时，快出牌啦！`],
+      roast: [`${a} 实在等不下去了，开启 ${sec} 秒催牌倒计时！`],
+      drama: [`全桌警报！${a} 拉响 ${sec} 秒出牌倒计时，汗流浃背了吧！`],
+      hype: [`读秒启动！${sec} 秒出牌倒计时开始！`],
+      classic: [`开启 ${sec} 秒出牌倒计时`]
+    }, pack.id);
+    setTimeout(() => speakLine(line), 160);
+  } else if (msg.tool === 'countdown_done') {
+    playSfx('siren');
+    const line = pickPackLine('tool_countdown_done', {
+      jianghu: [`时间到！快出牌啦，花儿都要谢了！`],
+      roast: [`时间到啦！别憋大招了，再不出牌要判负了哦！`],
+      drama: [`滴滴滴时间到！快把你手里那张牌拍桌子上！`],
+      hype: [`倒计时结束！请立即亮出你的决胜一手！`],
+      classic: [`倒计时结束，请尽快出牌`]
+    }, pack.id);
+    setTimeout(() => speakLine(line), 120);
   }
 }

@@ -186,6 +186,50 @@ function buildPublicRoomSnapshot(room) {
   const epoch = room.epoch || 1;
   const scores = computeRoomScores(room);
   const maxSeats = Math.max(room.seats.length, Math.min(8, Math.max(2, Number(room.maxSeats) || 4)));
+
+  // Archive per-epoch final standings for prior completed rounds
+  const epochHistory = [];
+  if (epoch > 1 && Array.isArray(room.transfers) && room.transfers.length > 0) {
+    const byEpoch = new Map();
+    for (const tx of room.transfers) {
+      const ep = tx.epoch || 1;
+      if (ep >= epoch) continue;
+      if (!byEpoch.has(ep)) byEpoch.set(ep, []);
+      byEpoch.get(ep).push(tx);
+    }
+    const epNums = [...byEpoch.keys()].sort((a, b) => a - b);
+    for (const ep of epNums) {
+      const txs = byEpoch.get(ep);
+      const epScores = {};
+      for (const s of room.seats) epScores[s.id] = 0;
+      for (const tx of txs) {
+        for (const it of tx.items || []) {
+          const amt = Number(it.amount) || 0;
+          if (it.fromId && it.fromId !== POT_ID) epScores[it.fromId] = (epScores[it.fromId] || 0) - amt;
+          if (it.toId && it.toId !== POT_ID) epScores[it.toId] = (epScores[it.toId] || 0) + amt;
+        }
+      }
+      const seatMap = new Map(room.seats.map((s) => [s.id, s]));
+      const standings = Object.entries(epScores)
+        .map(([id, sc]) => {
+          const seat = seatMap.get(id);
+          return {
+            id,
+            name: seat ? seat.name : '离座牌友',
+            avatar: seat ? seat.avatar : '',
+            score: round2(sc)
+          };
+        })
+        .sort((a, b) => b.score - a.score);
+      epochHistory.push({
+        epoch: ep,
+        txCount: txs.length,
+        endedAt: txs[txs.length - 1]?.createdAt || room.updatedAt,
+        standings
+      });
+    }
+  }
+
   return {
     roomCode: room.roomCode,
     name: room.name,
@@ -196,6 +240,7 @@ function buildPublicRoomSnapshot(room) {
     potBalance: round2(scores[POT_ID] || 0),
     redPositive: room.redPositive !== false,
     epoch,
+    epochHistory,
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
     seats: room.seats,
@@ -587,9 +632,17 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
     req.body?.name !== undefined ||
     req.body?.redPositive !== undefined ||
     req.body?.maxSeats !== undefined ||
+    req.body?.transferHostId !== undefined ||
     req.body?.resetEpoch === true
   ) {
     if (!isHostActor) return res.status(403).json({ error: '仅房主可修改此项房间设置' });
+  }
+
+  if (req.body?.transferHostId !== undefined) {
+    const nextHostId = cleanStr(req.body.transferHostId, 64);
+    const targetSeat = room.seats.find((s) => s.id === nextHostId && !s.isVirtual);
+    if (!targetSeat) return res.status(400).json({ error: '只能将房主移交给在座的真人牌友' });
+    room.hostId = targetSeat.id;
   }
 
   if (req.body?.name !== undefined) {
@@ -755,6 +808,59 @@ app.post('/api/rooms/:code/tool', (req, res) => {
       actorName: actor.name,
       dice,
       sum,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  if (action === 'rotate_dealer') {
+    if (!room.seats.length) return res.status(400).json({ error: '房间暂无玩家' });
+    const curIdx = room.seats.findIndex((s) => s.id === room.dealerId);
+    const nextIdx = curIdx >= 0 ? (curIdx + 1) % room.seats.length : 0;
+    const winner = room.seats[nextIdx];
+    room.dealerId = winner.id;
+    room.updatedAt = now;
+    scheduleSave();
+    const snapshot = buildPublicRoomSnapshot(room);
+    const payload = {
+      type: 'tool_result',
+      tool: 'rotate_dealer',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      winnerId: winner.id,
+      winnerName: winner.name,
+      room: snapshot,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  if (action === 'countdown') {
+    const seconds = Math.max(5, Math.min(60, Math.round(Number(req.body?.seconds) || 30)));
+    const payload = {
+      type: 'tool_result',
+      tool: 'countdown',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      seconds,
+      endsAt: now + seconds * 1000,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
+  if (action === 'countdown_stop') {
+    const payload = {
+      type: 'tool_result',
+      tool: 'countdown_stop',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
       ts: now
     };
     broadcastToRoom(room.roomCode, payload);

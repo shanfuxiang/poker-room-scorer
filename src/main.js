@@ -683,14 +683,35 @@ function handleToolResultEvent(msg) {
     return;
   }
 
+  if (msg.tool === 'countdown_stop') {
+    stopShotClockLocal();
+    return;
+  }
+
+  if (msg.tool === 'countdown') {
+    announceToolFx(msg);
+    startShotClockLocal(msg);
+    shootDanmaku('⏱️', `${msg.actorName} 开启了 ${msg.seconds || 30} 秒出牌倒计时！`, { highlight: true });
+    return;
+  }
+
   announceToolFx(msg);
-  if (msg.tool === 'draw_dealer') {
-    const suffix = msg.assignDealer
+  if (msg.tool === 'draw_dealer' || msg.tool === 'rotate_dealer') {
+    const isRotate = msg.tool === 'rotate_dealer';
+    const suffix = isRotate
+      ? '（顺时针轮庄）'
+      : msg.assignDealer
       ? msg.isRepeatDealer
         ? '（蝉联庄家！）'
         : '（已戴庄徽章）'
       : '';
-    shootDanmaku('🎯', `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${suffix}`, { highlight: true });
+    shootDanmaku(
+      isRotate ? '🔄' : '🎯',
+      isRotate
+        ? `${msg.actorName} 顺时针轮庄 → 请【${msg.winnerName}】接棒坐庄！`
+        : `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${suffix}`,
+      { highlight: true }
+    );
     fireConfetti(false);
     renderApp();
     const box = document.getElementById('tool-live-result');
@@ -703,6 +724,64 @@ function handleToolResultEvent(msg) {
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
   }
+}
+
+let shotClockTimer = null;
+function stopShotClockLocal() {
+  if (shotClockTimer) {
+    clearInterval(shotClockTimer);
+    shotClockTimer = null;
+  }
+  const el = document.getElementById('shot-clock-bar');
+  if (el) el.remove();
+}
+
+function startShotClockLocal(msg) {
+  stopShotClockLocal();
+  const secs = Math.max(5, Math.min(60, Number(msg.seconds) || 30));
+  const endsAt = Date.now() + secs * 1000;
+  let lastTickSec = secs;
+
+  const bar = document.createElement('div');
+  bar.id = 'shot-clock-bar';
+  bar.className = 'fixed top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full shadow-lg border flex items-center gap-2.5 text-xs font-extrabold';
+  bar.style.cssText = 'background: var(--surface); border-color: var(--amber); color: var(--ink); max-width: 92vw;';
+  bar.innerHTML = `
+    <span class="text-sm leading-none">⏱️</span>
+    <span id="shot-clock-num" class="num text-base font-black" style="color: var(--amber)">${secs}s</span>
+    <span class="truncate max-w-[140px]" style="color: var(--ink-muted)">${escapeHtml(msg.actorName || '牌友')} 催牌中</span>
+    <button type="button" id="btn-stop-shot-clock" class="btn-press px-2.5 py-1 rounded-full text-[11px] font-bold"
+      style="background: var(--surface-subtle); color: var(--ink)">已出牌</button>
+  `;
+  document.body.appendChild(bar);
+  document.getElementById('btn-stop-shot-clock')?.addEventListener('click', () => {
+    stopShotClockLocal();
+    runRoomTool('countdown_stop');
+  });
+
+  shotClockTimer = setInterval(() => {
+    const rem = Math.ceil((endsAt - Date.now()) / 1000);
+    const numEl = document.getElementById('shot-clock-num');
+    if (rem <= 0) {
+      stopShotClockLocal();
+      announceToolFx({ tool: 'countdown_done' });
+      try { navigator.vibrate?.([140, 60, 140]); } catch (_) {}
+      shootDanmaku('⏰', '倒计时结束！请立刻出牌！', { highlight: true });
+      return;
+    }
+    if (rem !== lastTickSec) {
+      lastTickSec = rem;
+      if (numEl) {
+        numEl.textContent = `${rem}s`;
+        if (rem <= 5) {
+          numEl.style.color = 'var(--pos-red)';
+          bar.style.borderColor = 'var(--pos-red)';
+          playSfx('tick');
+          try { navigator.vibrate?.(18); } catch (_) {}
+        }
+      }
+    }
+  }, 200);
 }
 
 function renderToolResultCard(msg) {
@@ -718,16 +797,17 @@ function renderToolResultCard(msg) {
       </div>
     `;
   }
-  if (msg.tool === 'draw_dealer') {
+  if (msg.tool === 'draw_dealer' || msg.tool === 'rotate_dealer') {
     const wsSeat = getSeat(msg.winnerId);
+    const isRotate = msg.tool === 'rotate_dealer';
     return `
       <div class="p-4 rounded-2xl border text-center space-y-2" style="background: var(--surface-subtle); border-color: var(--amber)">
-        <div class="text-xs font-semibold" style="color: var(--amber)">🎯 全桌同步抽庄结果</div>
+        <div class="text-xs font-semibold" style="color: var(--amber)">${isRotate ? '🔄 顺时针轮庄结果' : '🎯 全桌同步抽庄结果'}</div>
         <div class="flex items-center justify-center gap-2.5">
           ${wsSeat ? `<div class="w-11 h-11 rounded-2xl overflow-hidden border-2" style="border-color: var(--amber)">${getAvatarSvg(wsSeat.avatar)}</div>` : ''}
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
-        <div class="text-xs" style="color: var(--ink-muted)">${msg.assignDealer ? (msg.isRepeatDealer ? '强势蝉联，继续佩戴「庄」徽章' : '已自动佩戴「庄」徽章') : '仅随机点名，未改动庄家'}</div>
+        <div class="text-xs" style="color: var(--ink-muted)">${isRotate ? '已顺时针移交「庄」徽章' : msg.assignDealer ? (msg.isRepeatDealer ? '强势蝉联，继续佩戴「庄」徽章' : '已自动佩戴「庄」徽章') : '仅随机点名，未改动庄家'}</div>
       </div>
     `;
   }
@@ -840,6 +920,7 @@ async function confirmJoinRoom(code, nickname, avatar) {
 }
 
 function leaveToLobby() {
+  stopShotClockLocal();
   disconnectWs();
   activeRoom = null;
   lastToolResult = null;
@@ -2860,17 +2941,20 @@ function openToolsSheet() {
             </button>
           </div>
 
-          <!-- Lucky Dealer Draw & 1-3 Dice -->
+          <!-- Lucky Dealer Draw / Rotate & 1-3 Dice & Shot Clock -->
           <div class="grid grid-cols-1 gap-2.5">
             <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
-              <div>
+              <div class="min-w-0">
                 <div class="text-xs font-bold flex items-center gap-1.5">
                   <span style="color: var(--amber)">${iconSvg('Shuffle', 14)}</span>
-                  <span>随机抽庄家</span>
+                  <span>庄家抽签 / 顺时针轮庄</span>
                 </div>
-                <div id="tool-current-dealer" class="text-xs mt-0.5" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</div>
+                <div id="tool-current-dealer" class="text-xs mt-0.5 truncate" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</div>
               </div>
-              <button type="button" id="btn-draw-assign" class="btn-press btn-soft-brand px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">随机抽庄</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="btn-rotate-dealer" class="btn-press px-2.5 py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">➡️ 轮庄</button>
+                <button type="button" id="btn-draw-assign" class="btn-press btn-soft-brand px-3 py-2 rounded-xl text-xs font-bold">随机抽庄</button>
+              </div>
             </div>
 
             <div class="p-3.5 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
@@ -2882,6 +2966,20 @@ function openToolsSheet() {
                 <button type="button" id="btn-roll-1" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲 1 颗</button>
                 <button type="button" id="btn-roll-2" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲🎲 2 颗</button>
                 <button type="button" id="btn-roll-3" class="btn-press py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">🎲×3 颗</button>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div>
+                <div class="text-xs font-bold flex items-center gap-1.5">
+                  <span>⏱️</span>
+                  <span>全桌催牌倒计时</span>
+                </div>
+                <div class="text-xs mt-0.5" style="color: var(--ink-muted)">全员屏幕同步读秒，最后 5 秒滴答响铃</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="btn-cd-15" class="btn-press px-2.5 py-2 rounded-xl text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">15秒</button>
+                <button type="button" id="btn-cd-30" class="btn-press btn-soft-brand px-2.5 py-2 rounded-xl text-xs font-bold">30秒</button>
               </div>
             </div>
           </div>
@@ -2922,10 +3020,13 @@ function openToolsSheet() {
       closeSheet();
       runRoomTool('roulette', { prompt: promptToUse });
     });
+    document.getElementById('btn-rotate-dealer').addEventListener('click', () => runRoomTool('rotate_dealer'));
     document.getElementById('btn-draw-assign').addEventListener('click', () => runRoomTool('draw_dealer', { assignDealer: true }));
     document.getElementById('btn-roll-1').addEventListener('click', () => runRoomTool('roll_dice', { count: 1 }));
     document.getElementById('btn-roll-2').addEventListener('click', () => runRoomTool('roll_dice', { count: 2 }));
     document.getElementById('btn-roll-3').addEventListener('click', () => runRoomTool('roll_dice', { count: 3 }));
+    document.getElementById('btn-cd-15').addEventListener('click', () => { closeSheet(); runRoomTool('countdown', { seconds: 15 }); });
+    document.getElementById('btn-cd-30').addEventListener('click', () => { closeSheet(); runRoomTool('countdown', { seconds: 30 }); });
     document.getElementById('btn-toggle-pot').addEventListener('click', async () => {
       const nextPot = !activeRoom.potEnabled;
       const ok = await patchRoomSettings({ potEnabled: nextPot });
@@ -3988,11 +4089,73 @@ function openDetailsSheet(initialTab) {
   renderDetails();
 }
 
+function buildEpochHistoryHtml(seats, curMetrics) {
+  const history = Array.isArray(activeRoom?.epochHistory) ? activeRoom.epochHistory : [];
+  if (!history.length) return '';
+
+  // Compute full-night cumulative score across all completed rounds + current round
+  const totalMap = new Map();
+  seats.forEach((s) => totalMap.set(s.id, { id: s.id, name: s.name, avatar: s.avatar, score: round2(curMetrics[s.id]?.score || 0) }));
+  history.forEach((ep) => {
+    (ep.standings || []).forEach((st) => {
+      const cur = totalMap.get(st.id) || { id: st.id, name: st.name, avatar: st.avatar, score: 0 };
+      cur.score = round2(cur.score + (Number(st.score) || 0));
+      totalMap.set(st.id, cur);
+    });
+  });
+  const totalStandings = [...totalMap.values()].sort((a, b) => b.score - a.score);
+
+  return `
+    <div class="space-y-2.5 pt-1">
+      <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--amber) 35%, var(--border-soft))">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold">📚 全晚累计总榜（共 ${activeRoom.epoch || 1} 轮）</span>
+          <span class="text-[11px]" style="color: var(--ink-muted)">含历史清零轮次</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          ${totalStandings.map((st, idx) => `
+            <div class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs" style="background: var(--surface); border-color: var(--border-soft)">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-[11px] font-bold shrink-0">${['🥇', '🥈', '🥉'][idx] || `#${idx + 1}`}</span>
+                <span class="truncate font-bold">${escapeHtml(st.name)}</span>
+              </div>
+              <span class="font-extrabold num shrink-0" style="color:${scoreColor(st.score)}">${formatSigned(st.score)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        ${[...history].reverse().map((ep) => `
+          <div class="p-2.5 rounded-xl border text-xs space-y-1" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <div class="flex items-center justify-between" style="color: var(--ink-muted)">
+              <span class="font-bold" style="color: var(--ink)">第 ${ep.epoch} 轮归档</span>
+              <span class="num">${ep.txCount} 笔 · ${formatTime(ep.endedAt)}</span>
+            </div>
+            <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap">
+              ${(ep.standings || []).map((st) => `
+                <span class="num"><span style="color: var(--ink-muted)">${escapeHtml(st.name)}</span> <strong style="color:${scoreColor(st.score)}">${formatSigned(st.score)}</strong></span>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function buildTrendAndAwardsHtml() {
   const seats = getSeats();
   const series = computeSeries();
+  const metrics = computeMetrics();
+  const historyHtml = buildEpochHistoryHtml(seats, metrics);
   if (series.length <= 1) {
-    return `<div class="text-center py-10 text-xs" style="color: var(--ink-muted)">记录至少 1 笔给分后生成平滑积分曲线与趣味榜单</div>`;
+    return `
+      <div class="space-y-3">
+        <div class="text-center py-8 text-xs" style="color: var(--ink-muted)">本轮记录至少 1 笔给分后生成平滑积分曲线与趣味榜单</div>
+        ${historyHtml}
+      </div>
+    `;
   }
   const n = series.length;
   const step = chartInspectStep !== null && chartInspectStep < n ? chartInspectStep : n - 1;
@@ -4054,7 +4217,6 @@ function buildTrendAndAwardsHtml() {
     </span>
   `).join('');
 
-  const metrics = computeMetrics();
   const byScore = [...seats].sort((a, b) => metrics[b.id].score - metrics[a.id].score);
   const byMaxIn = [...seats].sort((a, b) => metrics[b.id].maxIn - metrics[a.id].maxIn);
   const byStreak = [...seats].sort((a, b) => metrics[b.id].bestStreak - metrics[a.id].bestStreak);
@@ -4150,6 +4312,7 @@ function buildTrendAndAwardsHtml() {
         `).join('')}
       </div>
       ${nemesisHtml}
+      ${historyHtml}
     </div>
   `;
 }
@@ -4228,6 +4391,18 @@ function openSeatProfileSheet(seatId) {
             </button>
           </div>
 
+          ${isHost() && !isSelf && !s.isVirtual ? `
+            <div class="flex items-center justify-between p-3 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div>
+                <div class="font-bold">移交房主给 ${escapeHtml(s.name)}</div>
+                <div style="color: var(--ink-muted)">移交后对方可调座、改房名和清零重开</div>
+              </div>
+              <button type="button" id="btn-transfer-host" class="btn-press px-3 py-1.5 rounded-xl font-bold border" style="background: var(--surface); border-color: var(--border-soft); color: var(--amber)">
+                👑 移交房主
+              </button>
+            </div>
+          ` : ''}
+
           ${canEdit ? `
             <div class="flex items-center gap-3">
               <button id="btn-seat-upload-av" type="button" title="从相册上传头像"
@@ -4287,6 +4462,18 @@ function openSeatProfileSheet(seatId) {
       closeSheet();
       showToast(isDealer ? '已取消庄家标记' : `已将「${s.name}」设为庄家`);
     });
+
+    const transferHostBtn = document.getElementById('btn-transfer-host');
+    if (transferHostBtn) {
+      transferHostBtn.addEventListener('click', async () => {
+        const ok = await patchRoomSettings({ transferHostId: s.id });
+        if (ok) {
+          playSfx('coin');
+          closeSheet();
+          showToast(`已将房主移交给「${s.name}」`);
+        }
+      });
+    }
 
     if (!canEdit) return;
     const syncEditName = () => {
