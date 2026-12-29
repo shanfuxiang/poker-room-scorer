@@ -3,6 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
@@ -923,6 +924,31 @@ app.post('/api/rooms/:code/tool', (req, res) => {
   return res.status(400).json({ error: '未知工具操作' });
 });
 
+// In-memory gzip cache for hashed JS/CSS bundles (~70% smaller over mobile 4G/5G in China!)
+const gzipAssetCache = new Map();
+app.get('/assets/:file', (req, res, next) => {
+  const name = path.basename(String(req.params.file || ''));
+  if (!/\.(js|css)$/i.test(name)) return next();
+  if (!/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const fullPath = path.join(distDir, 'assets', name);
+  try {
+    let gz = gzipAssetCache.get(name);
+    if (!gz) {
+      if (!fs.existsSync(fullPath)) return next();
+      gz = zlib.gzipSync(fs.readFileSync(fullPath), { level: 6 });
+      if (gzipAssetCache.size > 24) gzipAssetCache.clear();
+      gzipAssetCache.set(name, gz);
+    }
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+    res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8');
+    res.end(gz);
+  } catch (_) {
+    next();
+  }
+});
+
 // Static frontend: cache hashed /assets aggressively, NEVER cache index.html (fixes WeChat/mobile stale cache!)
 app.use(
   '/assets',
@@ -968,6 +994,9 @@ wss.on('connection', (ws, req) => {
     return;
   }
 
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
   const entry = { ws, playerId };
   if (!roomClients.has(roomCode)) roomClients.set(roomCode, new Set());
   roomClients.get(roomCode).add(entry);
@@ -977,6 +1006,7 @@ wss.on('connection', (ws, req) => {
   broadcastToRoom(roomCode, { type: 'presence', onlineIds: snap.onlineIds });
 
   ws.on('message', (data) => {
+    ws.isAlive = true;
     try {
       const msg = JSON.parse(String(data));
       if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
@@ -995,6 +1025,18 @@ wss.on('connection', (ws, req) => {
     }
   });
 });
+
+// Server-side WebSocket heartbeat to evict dead mobile/WeChat tabs cleanly
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      try { ws.terminate(); } catch (_) {}
+      continue;
+    }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) {}
+  }
+}, 30000).unref();
 
 // Periodic hygiene sweep so long-running uptime never leaks cooldown/combo entries
 setInterval(() => {

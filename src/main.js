@@ -23,6 +23,8 @@ import {
   setVoicePackId,
   isSoundEnabled,
   setSoundEnabled,
+  isTtsEnabled,
+  setTtsEnabled,
   unlockAudio,
   playSfx,
   speakLine,
@@ -39,7 +41,8 @@ import {
   fireConfetti,
   launchTableFireworks,
   launchFullScreenTakeover,
-  launchScoreChips
+  launchScoreChips,
+  showSeatBubble
 } from './fx.js';
 
 // ============================================================
@@ -586,6 +589,7 @@ function handleTableInteractEvent(ev) {
 
   if (ev.kind === 'taunt') {
     shootDanmaku(ev.emoji || '🎙️', `${ev.actorName}：${ev.text}`, { highlight: true });
+    if (activeRoomTab === 0 && ev.actorId) showSeatBubble(ev.actorId, ev.emoji || '🎙️', ev.text);
     if (ev.voiceKey === 'cheers') fireConfetti(false);
     return;
   }
@@ -624,6 +628,7 @@ function handleTableInteractEvent(ev) {
   }
 
   shootDanmaku(ev.emoji || '💬', `${ev.actorName}：${ev.text}`);
+  if (activeRoomTab === 0 && ev.actorId) showSeatBubble(ev.actorId, ev.emoji || '💬', ev.text);
 }
 
 function animateRouletteSpotlight(seats, winnerId, { badgeText = '🎯 中签' } = {}, onDone) {
@@ -2151,10 +2156,10 @@ function renderRoomView(root) {
           <span class="text-[10px] font-bold leading-none">玩法</span>
         </button>
 
-        <button id="btn-voice-pack" type="button" title="${isSoundEnabled() ? '切换 5 套特色语音包' : '点击开启或切换语音包'}"
+        <button id="btn-voice-pack" type="button" title="${isSoundEnabled() ? (isTtsEnabled() ? '切换 5 套特色语音包' : '仅拟真音效模式 · 点击设置语音') : '点击开启或切换语音包'}"
           class="dock-icon-btn btn-press shrink-0">
-          <span class="text-[15px] leading-none">${isSoundEnabled() ? getVoicePack().emoji : '🔇'}</span>
-          <span class="text-[10px] font-bold leading-none">${isSoundEnabled() ? '语音' : '静音'}</span>
+          <span class="text-[15px] leading-none">${!isSoundEnabled() ? '🔇' : isTtsEnabled() ? getVoicePack().emoji : '🔔'}</span>
+          <span class="text-[10px] font-bold leading-none">${!isSoundEnabled() ? '静音' : isTtsEnabled() ? '语音' : '仅音效'}</span>
         </button>
 
         <button id="btn-dock-takeover" type="button" title="全屏霸屏大招"
@@ -2249,8 +2254,12 @@ function renderRoomView(root) {
     setSoundEnabled(next);
     if (next) {
       playSfx('coin');
-      speakLine(`${getVoicePack().name}已开启`);
-      showToast(`语音已开启：${getVoicePack().name}`);
+      if (isTtsEnabled()) {
+        speakLine(`${getVoicePack().name}已开启`);
+        showToast(`语音已开启：${getVoicePack().name}`);
+      } else {
+        showToast('仅拟真音效已开启（未开念字）');
+      }
     } else {
       showToast('已关闭语音与音效');
     }
@@ -2870,6 +2879,7 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
     `;
 
     const soundOn = isSoundEnabled();
+    const ttsOn = isTtsEnabled();
     const contentHtml =
       tab === 'voice'
         ? `
@@ -2877,13 +2887,27 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
             <div class="p-3 rounded-2xl border flex items-center justify-between gap-2.5" style="background: ${soundOn ? 'var(--brand-soft)' : 'var(--surface-subtle)'}; border-color: ${soundOn ? 'color-mix(in srgb, var(--brand) 38%, var(--border-soft))' : 'var(--border-soft)'}">
               <div class="min-w-0">
                 <div class="text-xs font-extrabold flex items-center gap-1.5">
-                  <span>${soundOn ? '🔊' : '🔇'}</span>
-                  <span>${soundOn ? '语音与音效已开启' : '语音播报当前关闭'}</span>
+                  <span>${!soundOn ? '🔇' : ttsOn ? '🔊' : '🔔'}</span>
+                  <span>${!soundOn ? '声音总开关已关闭' : ttsOn ? '语音 + 拟真音效全开' : '仅拟真音效（静音念字）'}</span>
                 </div>
-                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">${soundOn ? '给分、抽庄、转盘、嘴炮均会同步播报' : '点击开启或任选下方语音包，立即发声'}</div>
+                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">${!soundOn ? '点击开启或任选下方语音包，立即发声' : ttsOn ? '给分、抽庄、转盘、嘴炮均会同步播报' : '保留筹码、骰子、炸弹等音效，不念人声'}</div>
               </div>
               <button id="btn-sheet-sound-toggle" type="button" role="switch" aria-checked="${soundOn}" class="shrink-0">
                 <span class="switch-track ${soundOn ? 'on' : ''}">
+                  <span class="switch-thumb"></span>
+                </span>
+              </button>
+            </div>
+            <div class="px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-opacity ${soundOn ? '' : 'opacity-65'}" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <div class="min-w-0">
+                <div class="text-xs font-bold flex items-center gap-1.5">
+                  <span>🗣️</span>
+                  <span>语音播报念字</span>
+                </div>
+                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">关闭后安静打牌，仅保留清脆筹码与道具音效</div>
+              </div>
+              <button id="btn-sheet-tts-toggle" type="button" role="switch" aria-checked="${soundOn && ttsOn}" class="shrink-0">
+                <span class="switch-track ${soundOn && ttsOn ? 'on' : ''}">
                   <span class="switch-thumb"></span>
                 </span>
               </button>
@@ -2973,10 +2997,35 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
         setSoundEnabled(next);
         if (next) {
           playSfx('coin');
-          speakLine(`${getVoicePack().name}已开启`);
-          showToast(`语音已开启：${getVoicePack().name}`);
+          if (isTtsEnabled()) {
+            speakLine(`${getVoicePack().name}已开启`);
+            showToast(`语音已开启：${getVoicePack().name}`);
+          } else {
+            showToast('仅拟真音效已开启（未开念字）');
+          }
         } else {
           showToast('已关闭语音与音效');
+        }
+        renderApp();
+        render();
+      });
+      document.getElementById('btn-sheet-tts-toggle')?.addEventListener('click', () => {
+        if (!isSoundEnabled()) {
+          setTtsEnabled(true);
+          setSoundEnabled(true);
+          playSfx('coin');
+          speakLine(`${getVoicePack().name}已开启`);
+          showToast(`已开启语音与音效：${getVoicePack().name}`);
+        } else {
+          const nextTts = !isTtsEnabled();
+          setTtsEnabled(nextTts);
+          playSfx('tap');
+          if (nextTts) {
+            speakLine('语音播报已开启');
+            showToast('已开启语音播报念字');
+          } else {
+            showToast('已切换为「仅拟真音效」模式');
+          }
         }
         renderApp();
         render();
@@ -2985,6 +3034,7 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
         b.addEventListener('click', () => {
           const id = b.dataset.pickVpack;
           setVoicePackId(id);
+          if (!isTtsEnabled()) setTtsEnabled(true);
           if (!isSoundEnabled()) setSoundEnabled(true);
           previewVoicePack(id);
           renderApp();
@@ -2994,8 +3044,9 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
       });
       document.querySelectorAll('.btn-preview-vpack').forEach((b) => {
         b.addEventListener('click', () => {
-          const wasOff = !isSoundEnabled();
-          if (wasOff) setSoundEnabled(true);
+          const wasOff = !isSoundEnabled() || !isTtsEnabled();
+          if (!isTtsEnabled()) setTtsEnabled(true);
+          if (!isSoundEnabled()) setSoundEnabled(true);
           previewVoicePack(b.dataset.previewVpack);
           if (wasOff) {
             renderApp();
@@ -4500,22 +4551,29 @@ function openSeatProfileSheet(seatId) {
       `
         <div class="space-y-4">
           ${!isSelf ? `
-            <!-- Opponent Mini Stats + Head-to-Head Card + Quick Give -->
-            <div class="p-3 rounded-2xl border flex items-center justify-between gap-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+            <!-- Opponent Mini Stats + Head-to-Head Card + Give / Collect Actions -->
+            <div class="p-3 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-12 h-12 rounded-2xl overflow-hidden border-2 shrink-0" style="border-color: var(--border-soft)">${getAvatarSvg(s.avatar)}</div>
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
                     <span class="text-sm font-extrabold truncate">${escapeHtml(s.name)}</span>
-                    <span class="text-xs font-black num px-1.5 py-0.5 rounded-full" style="background: var(--surface); color: ${scoreColor(m.score)}">${formatSigned(m.score)}分</span>
+                    <span class="text-xs font-black num px-1.5 py-0.5 rounded-full shrink-0" style="background: var(--surface); color: ${scoreColor(m.score)}">${formatSigned(m.score)}分</span>
                   </div>
                   <div class="text-[11px] font-semibold mt-0.5 truncate" style="color: ${h2h && h2h.net !== 0 ? scoreColor(h2h.net) : 'var(--ink-muted)'}">${h2hLabel}</div>
                 </div>
               </div>
-              <button type="button" id="btn-profile-quick-give"
-                class="btn-press btn-brand px-3.5 py-2 rounded-full text-xs font-extrabold shrink-0">
-                给他分
-              </button>
+              <div class="grid grid-cols-2 gap-2 pt-2 border-t" style="border-color: var(--border-soft)">
+                <button type="button" id="btn-profile-quick-give"
+                  class="btn-press btn-brand py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
+                  <span>💸</span><span>给他分</span>
+                </button>
+                <button type="button" id="btn-profile-quick-collect"
+                  class="btn-press py-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1"
+                  style="background: var(--pos-red-soft); border-color: color-mix(in srgb, var(--pos-red) 32%, transparent); color: var(--pos-red)">
+                  <span>💰</span><span>收他分</span>
+                </button>
+              </div>
             </div>
 
             <!-- 6-Prop Combo Launcher (Stays open so you can combo spam!) -->
@@ -4591,6 +4649,13 @@ function openSeatProfileSheet(seatId) {
       qGiveBtn.addEventListener('click', () => {
         playSfx('tap');
         openSingleGiveSheet(profile.id, s.id);
+      });
+    }
+    const qCollectBtn = document.getElementById('btn-profile-quick-collect');
+    if (qCollectBtn) {
+      qCollectBtn.addEventListener('click', () => {
+        playSfx('tap');
+        openSingleGiveSheet(s.id, profile.id);
       });
     }
 

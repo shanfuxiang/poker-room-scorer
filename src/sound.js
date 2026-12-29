@@ -5,6 +5,7 @@
 
 const VOICE_PACK_KEY = 'poker_cn_voice_pack_v2';
 const VOICE_ENABLED_KEY = 'poker_cn_voice_on_v2';
+const VOICE_TTS_KEY = 'poker_cn_tts_enabled_v1';
 
 export const VOICE_PACKS = [
   {
@@ -534,6 +535,7 @@ if (!VOICE_PACKS.some((p) => p.id === currentPackId)) currentPackId = 'jianghu';
 // Always default OFF on fresh page entry: iOS/WeChat WebView blocks async speechSynthesis
 // until the user explicitly taps to enable audio in this session.
 let soundEnabled = false;
+let ttsEnabled = safeGet(VOICE_TTS_KEY) !== '0';
 
 export function getVoicePackId() { return currentPackId; }
 export function getVoicePack(id = currentPackId) {
@@ -550,9 +552,19 @@ export function setSoundEnabled(val) {
   soundEnabled = Boolean(val);
   safeSet(VOICE_ENABLED_KEY, soundEnabled ? '1' : '0');
   if (soundEnabled) {
-    unlockAudio(true);
+    unlockAudio(ttsEnabled);
   } else if ('speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+}
+export function isTtsEnabled() { return ttsEnabled; }
+export function setTtsEnabled(val) {
+  ttsEnabled = Boolean(val);
+  safeSet(VOICE_TTS_KEY, ttsEnabled ? '1' : '0');
+  if (!ttsEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  } else if (ttsEnabled && soundEnabled) {
+    unlockAudio(true);
   }
 }
 
@@ -755,8 +767,8 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   } catch (_) {}
 }
 
-export function speakLine(text, { packId = currentPackId, rateDelta = 0, pitchDelta = 0 } = {}) {
-  if (!soundEnabled || !text) return;
+export function speakLine(text, { packId = currentPackId, rateDelta = 0, pitchDelta = 0, forceTts = false } = {}) {
+  if (!soundEnabled || (!ttsEnabled && !forceTts) || !text) return;
   try {
     if (!('speechSynthesis' in window)) return;
     const pack = getVoicePack(packId);

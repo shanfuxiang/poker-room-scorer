@@ -425,3 +425,117 @@ export function launchScoreChips(items, { potId = '__POT__' } = {}) {
     }
   });
 }
+
+// ============================================================
+// 6. SEAT AVATAR INSTANT SPEECH BUBBLE (TAUNTS & BARRAGE)
+// ============================================================
+const activeSeatBubbles = new Map();
+
+export function showSeatBubble(seatId, emoji, text) {
+  if (!seatId || !text) return;
+  ensureFxLayers();
+  const layer = document.getElementById('fx-projectile-layer');
+  if (!layer) return;
+
+  const targetCard = document.querySelector(`[data-card-id="${CSS.escape(String(seatId))}"]`);
+  if (!targetCard) return;
+  const r = targetCard.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return;
+
+  const key = String(seatId);
+  const prev = activeSeatBubbles.get(key);
+  if (prev) {
+    clearTimeout(prev.timer);
+    prev.el.remove();
+    activeSeatBubbles.delete(key);
+  }
+
+  const trimmed = String(text).trim();
+  const displayText = trimmed.length > 26 ? `${trimmed.slice(0, 25)}…` : trimmed;
+  const placeBelow = r.top < 78;
+
+  const bubble = document.createElement('div');
+  bubble.className = 'fixed left-0 top-0 pointer-events-none select-none';
+  bubble.style.cssText = 'z-index: 55; max-width: 220px; will-change: transform, opacity;';
+  bubble.innerHTML = `
+    <div style="
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 14px;
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.3;
+      color: var(--ink, #171923);
+      background: var(--surface, #ffffff);
+      border: 1.5px solid color-mix(in srgb, var(--brand, #3b38c2) 38%, var(--border, #e5e7eb));
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
+      word-break: break-word;
+    ">
+      ${emoji ? `<span style="font-size: 14px; line-height: 1; flex-shrink: 0;">${esc(emoji)}</span>` : ''}
+      <span>${esc(displayText)}</span>
+      <span data-bubble-tail style="
+        position: absolute;
+        ${placeBelow ? 'top: -6px;' : 'bottom: -6px;'}
+        left: 50%;
+        width: 10px;
+        height: 10px;
+        transform: translateX(-50%) rotate(45deg);
+        background: var(--surface, #ffffff);
+        ${placeBelow
+          ? 'border-left: 1.5px solid color-mix(in srgb, var(--brand, #3b38c2) 38%, var(--border, #e5e7eb)); border-top: 1.5px solid color-mix(in srgb, var(--brand, #3b38c2) 38%, var(--border, #e5e7eb));'
+          : 'border-right: 1.5px solid color-mix(in srgb, var(--brand, #3b38c2) 38%, var(--border, #e5e7eb)); border-bottom: 1.5px solid color-mix(in srgb, var(--brand, #3b38c2) 38%, var(--border, #e5e7eb));'}
+      "></span>
+    </div>
+  `;
+  layer.appendChild(bubble);
+
+  const bw = bubble.offsetWidth || 140;
+  const bh = bubble.offsetHeight || 34;
+  const anchorX = r.left + r.width * 0.5;
+  const minLeft = 10;
+  const maxLeft = Math.max(minLeft, window.innerWidth - bw - 10);
+  const left = Math.min(maxLeft, Math.max(minLeft, anchorX - bw * 0.5));
+  const top = placeBelow ? r.bottom + 8 : Math.max(8, r.top - bh - 10);
+
+  bubble.style.left = `${Math.round(left)}px`;
+  bubble.style.top = `${Math.round(top)}px`;
+
+  // Point the speech bubble tail directly at the avatar center even when clamped near screen edge
+  const tail = bubble.querySelector('[data-bubble-tail]');
+  if (tail) {
+    const tailX = Math.min(bw - 16, Math.max(16, anchorX - left));
+    tail.style.left = `${Math.round(tailX)}px`;
+  }
+
+  const dy = placeBelow ? -8 : 8;
+  bubble.animate(
+    [
+      { transform: `translate3d(0, ${dy}px, 0) scale(0.75)`, opacity: 0 },
+      { transform: 'translate3d(0, 0, 0) scale(1.04)', opacity: 1, offset: 0.65 },
+      { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+    ],
+    { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+  );
+
+  const timer = setTimeout(() => {
+    const out = bubble.animate(
+      [
+        { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+        { transform: `translate3d(0, ${placeBelow ? 6 : -8}px, 0) scale(0.92)`, opacity: 0 }
+      ],
+      { duration: 260, easing: 'ease-in', fill: 'forwards' }
+    );
+    out.onfinish = () => {
+      bubble.remove();
+      if (activeSeatBubbles.get(key)?.el === bubble) {
+        activeSeatBubbles.delete(key);
+      }
+    };
+  }, 3000);
+
+  activeSeatBubbles.set(key, { el: bubble, timer });
+}
+
