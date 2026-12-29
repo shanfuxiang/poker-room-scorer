@@ -365,3 +365,63 @@ export function launchFullScreenTakeover(type, { title, subtitle, actorName } = 
   document.body.appendChild(stage);
   takeoverTimer = setTimeout(dismiss, 3100);
 }
+
+// ============================================================
+// 5. FLYING POKER CHIPS ON EVERY SCORE TRANSFER
+// ============================================================
+export function launchScoreChips(items, { potId = '__POT__' } = {}) {
+  if (!Array.isArray(items) || !items.length) return;
+  ensureFxLayers();
+  const layer = document.getElementById('fx-projectile-layer');
+  if (!layer) return;
+
+  const getAnchorCenter = (id) => {
+    let el = null;
+    if (id === potId) {
+      el = document.querySelector('.poker-table-felt') || document.querySelector('.pot-banner');
+    } else {
+      el = document.querySelector(`[data-card-id="${CSS.escape(String(id))}"]`);
+    }
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return null;
+    return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5, el };
+  };
+
+  items.slice(0, 6).forEach((it, itemIdx) => {
+    const fromPos = getAnchorCenter(it.fromId);
+    const toPos = getAnchorCenter(it.toId);
+    if (!fromPos || !toPos) return;
+    if (Math.hypot(toPos.x - fromPos.x, toPos.y - fromPos.y) < 18) return;
+
+    const amt = Number(it.amount) || 1;
+    const chipCount = amt >= 30 ? 6 : amt >= 10 ? 5 : 3;
+
+    for (let c = 0; c < chipCount; c++) {
+      const chip = document.createElement('div');
+      chip.className = 'fixed left-0 top-0 pointer-events-none select-none flex items-center justify-center rounded-full font-black text-[11px]';
+      chip.style.cssText =
+        'width: 24px; height: 24px; background: radial-gradient(circle at 32% 30%, #fef08a 0%, #f59e0b 55%, #b45309 100%); color: #451a03; border: 2px dashed rgba(255,255,255,0.75); box-shadow: 0 6px 14px rgba(180,83,9,0.45);';
+      chip.textContent = '♠';
+      layer.appendChild(chip);
+
+      const jitterX = (Math.random() - 0.5) * 26;
+      const jitterY = (Math.random() - 0.5) * 18;
+      const midX = (fromPos.x + toPos.x) * 0.5 + jitterX;
+      const midY = Math.min(fromPos.y, toPos.y) - 38 + jitterY;
+      const delay = itemIdx * 60 + c * 52;
+      const dur = 420 + Math.round(Math.random() * 90);
+
+      const anim = chip.animate(
+        [
+          { transform: `translate3d(${fromPos.x - 12}px, ${fromPos.y - 12}px, 0) scale(0.55) rotate(0deg)`, opacity: 0 },
+          { transform: `translate3d(${fromPos.x - 12}px, ${fromPos.y - 12}px, 0) scale(1) rotate(40deg)`, opacity: 1, offset: 0.14 },
+          { transform: `translate3d(${midX - 12}px, ${midY - 12}px, 0) scale(1.12) rotate(200deg)`, opacity: 1, offset: 0.56 },
+          { transform: `translate3d(${toPos.x - 12}px, ${toPos.y - 12}px, 0) scale(0.75) rotate(360deg)`, opacity: 0.15 }
+        ],
+        { duration: dur, delay, easing: 'cubic-bezier(0.22, 0.8, 0.36, 1)', fill: 'forwards' }
+      );
+      anim.onfinish = () => chip.remove();
+    }
+  });
+}

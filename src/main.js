@@ -38,7 +38,8 @@ import {
   showCounterAttackPill,
   fireConfetti,
   launchTableFireworks,
-  launchFullScreenTakeover
+  launchFullScreenTakeover,
+  launchScoreChips
 } from './fx.js';
 
 // ============================================================
@@ -500,15 +501,15 @@ function connectWs(roomCode) {
           const topWinnerName = topWinId ? getSeatName(topWinId) : '';
           const isPotSweep = tx.items.length === 1 && tx.items[0].fromId === POT_ID;
 
-          if (tx.tag === '炸弹') {
+          if (tx.tag === '炸弹' || tx.tag === '2v2炸弹') {
             launchFullScreenTakeover('king_bomb', {
               title: '🚀 炸弹轰炸 · 全场起立！',
               subtitle: topWinnerName ? `${topWinnerName} 一发炸弹豪揽 +${topWinAmt} 分！` : '超级炸弹引爆牌桌！'
             });
-          } else if (tx.tag === '春天') {
+          } else if (tx.tag === '春天' || tx.tag === '2v2双下') {
             launchFullScreenTakeover('spring_bloom', {
-              title: '🌸 春天清场 · 零封全桌！',
-              subtitle: topWinnerName ? `${topWinnerName} 优雅春天收割 +${topWinAmt} 分！` : '完美春天零封！'
+              title: tx.tag === '2v2双下' ? '🏆 2v2 完美双下 · 配合无敌！' : '🌸 春天清场 · 零封全桌！',
+              subtitle: topWinnerName ? `${topWinnerName} 强势拿下 +${topWinAmt} 分！` : '完美清场零封！'
             });
           } else if (easterEgg) {
             shootDanmaku('✨', easterEgg.toast, { highlight: true });
@@ -528,6 +529,9 @@ function connectWs(roomCode) {
         }
         chartInspectStep = null;
         renderApp();
+        if (tx && tx.items && activeRoomTab === 0) {
+          requestAnimationFrame(() => launchScoreChips(tx.items, { potId: POT_ID }));
+        }
       } else if (msg.type === 'presence' && activeRoom) {
         activeRoom.onlineIds = msg.onlineIds || [];
         renderApp();
@@ -829,9 +833,38 @@ function renderToolResultCard(msg) {
   return '';
 }
 
+let lastResyncAt = 0;
+async function resyncActiveRoom(force = false) {
+  if (viewState !== 'room' || !activeRoomCode) return;
+  const now = Date.now();
+  if (!force && now - lastResyncAt < 1800) return;
+  lastResyncAt = now;
+  if (!ws || ws.readyState !== 1) connectWs(activeRoomCode);
+  try {
+    const data = await apiJson(`/api/rooms/${encodeURIComponent(activeRoomCode)}`);
+    if (data?.room && viewState === 'room' && activeRoomCode === data.room.roomCode) {
+      const changed =
+        !activeRoom ||
+        activeRoom.updatedAt !== data.room.updatedAt ||
+        (activeRoom.transfers || []).length !== (data.room.transfers || []).length ||
+        (activeRoom.seats || []).length !== (data.room.seats || []).length;
+      activeRoom = data.room;
+      rememberRoom(activeRoom);
+      if (changed) renderApp();
+    }
+  } catch (_) {}
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && viewState === 'room' && activeRoomCode) {
-    if (!ws || ws.readyState !== 1) connectWs(activeRoomCode);
+    resyncActiveRoom(false);
+  }
+});
+
+window.addEventListener('online', () => {
+  if (viewState === 'room' && activeRoomCode) {
+    resyncActiveRoom(true);
+    showToast('网络已恢复，已同步最新分数');
   }
 });
 
