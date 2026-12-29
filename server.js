@@ -606,9 +606,27 @@ app.post('/api/rooms/:code/tool', (req, res) => {
   return res.status(400).json({ error: '未知工具操作' });
 });
 
-// Static frontend
-app.use(express.static(distDir, { maxAge: '1h', index: 'index.html' }));
+// Static frontend: cache hashed /assets aggressively, NEVER cache index.html (fixes WeChat/mobile stale cache!)
+app.use(
+  '/assets',
+  express.static(path.join(distDir, 'assets'), { maxAge: '30d', immutable: true })
+);
+app.use(
+  express.static(distDir, {
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+    }
+  })
+);
 app.get('*', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   res.sendFile(path.join(distDir, 'index.html'));
 });
 
