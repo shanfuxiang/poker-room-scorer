@@ -29,7 +29,8 @@ import {
   previewVoicePack,
   announceTransferFx,
   announceInteractFx,
-  announceToolFx
+  announceToolFx,
+  parseRouletteOutcome
 } from './sound.js';
 import {
   shootDanmaku,
@@ -617,8 +618,14 @@ function handleTableInteractEvent(ev) {
   shootDanmaku(ev.emoji || '💬', `${ev.actorName}：${ev.text}`);
 }
 
-function animateRouletteSpotlight(seats, winnerId, onDone) {
+function animateRouletteSpotlight(seats, winnerId, { badgeText = '🎯 中签' } = {}, onDone) {
   clearTimeout(rouletteAnimTimer);
+  // Ensure any open right-swipe card tray is closed so it never visually collides with spotlight
+  openSwipeCardId = null;
+  document.querySelectorAll('.card-swipe-wrap').forEach((w) => w.classList.remove('is-open', 'is-swiping'));
+  document.querySelectorAll('.card-swipe-front').forEach((el) => { el.style.transform = ''; });
+  document.querySelectorAll('.roulette-badge').forEach((el) => el.remove());
+
   if (!seats.length) { onDone(); return; }
   const steps = Math.max(8, seats.length * 3);
   let i = 0;
@@ -628,7 +635,14 @@ function animateRouletteSpotlight(seats, winnerId, onDone) {
       const winEl = document.querySelector(`[data-card-id="${CSS.escape(String(winnerId))}"]`);
       if (winEl) {
         winEl.classList.add('roulette-active');
-        setTimeout(() => winEl.classList.remove('roulette-active'), 2600);
+        const badge = document.createElement('span');
+        badge.className = 'roulette-badge';
+        badge.textContent = badgeText;
+        winEl.appendChild(badge);
+        setTimeout(() => {
+          winEl.classList.remove('roulette-active');
+          badge.remove();
+        }, 3200);
       }
       onDone();
       return;
@@ -652,10 +666,16 @@ function handleToolResultEvent(msg) {
   }
 
   if (msg.tool === 'roulette') {
+    if (activeRoomTab !== 0) {
+      activeRoomTab = 0;
+      renderApp();
+    }
     const seats = getSeats();
-    animateRouletteSpotlight(seats, msg.winnerId, () => {
+    const outcome = parseRouletteOutcome(msg.prompt, msg.winnerName);
+    const badgeText = outcome.kind === 'order' ? '⚡ 先手' : '🎯 中签';
+    animateRouletteSpotlight(seats, msg.winnerId, { badgeText }, () => {
       announceToolFx(msg);
-      shootDanmaku('🎡', `命运转盘【${msg.prompt}】→ 恭喜 ${msg.winnerName} 中招！`, { highlight: true });
+      shootDanmaku('🎡', `命运转盘【${msg.prompt}】→ ${outcome.statement}！`, { highlight: true });
       fireConfetti(true);
       const box = document.getElementById('tool-live-result');
       if (box) box.innerHTML = renderToolResultCard(msg);
@@ -665,14 +685,21 @@ function handleToolResultEvent(msg) {
 
   announceToolFx(msg);
   if (msg.tool === 'draw_dealer') {
-    shootDanmaku('🎯', `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${msg.assignDealer ? '（已戴庄徽章）' : ''}！`, { highlight: true });
+    const suffix = msg.assignDealer
+      ? msg.isRepeatDealer
+        ? '（蝉联庄家！）'
+        : '（已戴庄徽章）'
+      : '';
+    shootDanmaku('🎯', `${msg.actorName} 发起抽庄 → 恭喜【${msg.winnerName}】中签${suffix}`, { highlight: true });
     fireConfetti(false);
     renderApp();
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
+    const dealerLbl = document.getElementById('tool-current-dealer');
+    if (dealerLbl) dealerLbl.textContent = `当前庄：${activeRoom.dealerId ? getSeatName(activeRoom.dealerId) : '未设'}`;
   } else if (msg.tool === 'roll_dice') {
     const diceTxt = msg.dice.join(' + ');
-    shootDanmaku('🎲', `${msg.actorName} 摇出了 ${msg.sum} 点${msg.dice.length > 1 ? ` (${diceTxt})` : ''}`, { highlight: true });
+    shootDanmaku('🎲', `${msg.actorName} ${msg.dice.length > 1 ? `${msg.dice.length}颗骰子` : ''}摇出了 ${msg.sum} 点${msg.dice.length > 1 ? ` (${diceTxt})` : ''}`, { highlight: true });
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
   }
@@ -700,12 +727,13 @@ function renderToolResultCard(msg) {
           ${wsSeat ? `<div class="w-11 h-11 rounded-2xl overflow-hidden border-2" style="border-color: var(--amber)">${getAvatarSvg(wsSeat.avatar)}</div>` : ''}
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
-        <div class="text-xs" style="color: var(--ink-muted)">${msg.assignDealer ? '已自动佩戴「庄」徽章' : '仅随机点名，未改动庄家'}</div>
+        <div class="text-xs" style="color: var(--ink-muted)">${msg.assignDealer ? (msg.isRepeatDealer ? '强势蝉联，继续佩戴「庄」徽章' : '已自动佩戴「庄」徽章') : '仅随机点名，未改动庄家'}</div>
       </div>
     `;
   }
   if (msg.tool === 'roulette') {
     const wsSeat = getSeat(msg.winnerId);
+    const outcome = parseRouletteOutcome(msg.prompt, msg.winnerName);
     return `
       <div class="p-4 rounded-2xl border text-center space-y-2" style="background: var(--surface-subtle); border-color: var(--pos-red)">
         <div class="text-xs font-semibold" style="color: var(--pos-red)">🎡 命运转盘 · ${escapeHtml(msg.prompt)}</div>
@@ -713,7 +741,8 @@ function renderToolResultCard(msg) {
           ${wsSeat ? `<div class="w-11 h-11 rounded-2xl overflow-hidden border-2" style="border-color: var(--pos-red)">${getAvatarSvg(wsSeat.avatar)}</div>` : ''}
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
-        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · 愿赌服输哦！</div>
+        <div class="text-xs font-bold" style="color: var(--ink)">${escapeHtml(outcome.statement)}</div>
+        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · ${outcome.kind === 'order' ? '气势拿出来！' : '愿赌服输哦！'}</div>
       </div>
     `;
   }
@@ -1734,8 +1763,8 @@ function renderRoomView(root) {
                     const cardInner = `
                       <article data-card-id="${escapeHtml(s.id)}" class="player-card card-swipe-front ${isSelf ? 'player-card-self' : ''} ${isLeader && !isSelf ? 'player-card-leader' : ''} rounded-2xl relative overflow-hidden"
                         style="${isTrayOpen ? 'transform: translate3d(204px, 0, 0);' : ''}">
-                        <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-3 sm:px-3.5 py-3.5 gap-1.5 sm:gap-2">
-                          <button type="button" data-seat-profile="${escapeHtml(s.id)}" class="btn-seat-profile flex items-center gap-2.5 sm:gap-3 min-w-0 text-left focus:outline-none group">
+                        <div class="${isSelf ? 'flex items-center justify-between' : 'grid grid-cols-[1fr_72px_76px] sm:grid-cols-[1fr_84px_82px] items-center'} px-3 sm:px-3.5 py-3.5 gap-2">
+                          <button type="button" data-seat-profile="${escapeHtml(s.id)}" class="btn-seat-profile flex items-center gap-2.5 sm:gap-3 min-w-0 ${isSelf ? 'flex-1' : ''} text-left focus:outline-none group">
                             <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: ${!s.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 55%, var(--border-soft))' : 'var(--border-soft)'}">
                               <div class="w-full h-full rounded-[14px] overflow-hidden">${getAvatarSvg(s.avatar)}</div>
                               ${isLeader ? `
@@ -1757,17 +1786,20 @@ function renderRoomView(root) {
                             </div>
                           </button>
 
-                          <div class="text-center relative">
-                            <div class="text-2xl font-extrabold num tracking-tight leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
-                            ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
-                          </div>
-
-                          <div class="flex justify-end">
-                            ${isSelf
-                              ? `<button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''} class="btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Layers', 13)}<span>批量</span></button>`
-                              : `<button type="button" data-give-to="${escapeHtml(s.id)}" class="btn-give btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Send', 13)}<span>给分</span></button>`
-                            }
-                          </div>
+                          ${isSelf
+                            ? `<div class="shrink-0 relative">
+                                <span class="inline-flex items-center justify-center px-3.5 py-1.5 rounded-2xl text-2xl font-black num tracking-tight leading-none ${flash ? 'score-bump' : ''}"
+                                  style="background: ${m.score > 0 ? 'var(--pos-red-soft)' : m.score < 0 ? 'var(--neg-green-soft)' : 'var(--surface-subtle)'}; color: ${col}">${formatSigned(m.score)}</span>
+                                ${flash ? `<span class="delta-pop absolute -top-4 right-0 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
+                              </div>`
+                            : `<div class="text-center relative">
+                                <div class="text-2xl font-extrabold num tracking-tight leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+                                ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
+                              </div>
+                              <div class="flex justify-end">
+                                <button type="button" data-give-to="${escapeHtml(s.id)}" class="btn-give btn-give-pill btn-press w-[74px] sm:w-[80px] py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1">${iconSvg('Send', 12)}<span>给分</span></button>
+                              </div>`
+                          }
                         </div>
                         <div class="h-[3px] w-full" style="background: var(--surface-subtle)">
                           <div class="h-full transition-all duration-300 rounded-r-full" style="width:${barPct}%; background:${col}; opacity:${m.score === 0 ? 0 : 0.78};"></div>
@@ -1777,7 +1809,7 @@ function renderRoomView(root) {
 
                     if (isSelf) return cardInner;
                     return `
-                      <div class="card-swipe-wrap" data-swipe-card-id="${escapeHtml(s.id)}">
+                      <div class="card-swipe-wrap ${isTrayOpen ? 'is-open' : ''}" data-swipe-card-id="${escapeHtml(s.id)}">
                         <div class="card-swipe-tray">
                           <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="1"
                             class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+1</button>
@@ -1915,10 +1947,10 @@ function renderRoomView(root) {
           <span class="text-[10px] font-bold leading-none">玩法</span>
         </button>
 
-        <button id="btn-voice-pack" type="button" title="切换 5 套特色语音包"
+        <button id="btn-voice-pack" type="button" title="${isSoundEnabled() ? '切换 5 套特色语音包' : '点击开启或切换语音包'}"
           class="dock-icon-btn btn-press shrink-0">
-          <span class="text-[15px] leading-none">${getVoicePack().emoji}</span>
-          <span class="text-[10px] font-bold leading-none">语音</span>
+          <span class="text-[15px] leading-none">${isSoundEnabled() ? getVoicePack().emoji : '🔇'}</span>
+          <span class="text-[10px] font-bold leading-none">${isSoundEnabled() ? '语音' : '静音'}</span>
         </button>
 
         <button id="btn-dock-takeover" type="button" title="全屏霸屏大招"
@@ -1993,13 +2025,14 @@ function renderRoomView(root) {
   document.getElementById('btn-voice-toggle').addEventListener('click', () => {
     const next = !isSoundEnabled();
     setSoundEnabled(next);
-    renderApp();
     if (next) {
       playSfx('coin');
       speakLine(`${getVoicePack().name}已开启`);
+      showToast(`语音已开启：${getVoicePack().name}`);
     } else {
       showToast('已关闭语音与音效');
     }
+    renderApp();
   });
 
   // Pot quick buttons
@@ -2423,6 +2456,7 @@ function bindRoomSwipeGestures(root) {
       if (activeRoomTab === 0 && cardFront && (dx > 0 || cardInitialOffset > 0)) {
         gestureType = 'card';
         cardFront.classList.add('dragging');
+        if (cardWrap) cardWrap.classList.add('is-swiping');
       } else {
         gestureType = 'page';
         track.classList.add('dragging');
@@ -2456,10 +2490,14 @@ function bindRoomSwipeGestures(root) {
       const shouldOpen = finalX > 76 || (lastDx > 35 && velocity > 0.35);
       openSwipeCardId = shouldOpen ? cardId : null;
       // Close any other open card
+      root.querySelectorAll('.card-swipe-wrap').forEach((w) => {
+        w.classList.remove('is-open', 'is-swiping');
+      });
       root.querySelectorAll('.card-swipe-front').forEach((el) => {
         el.style.transform = '';
       });
       if (shouldOpen) {
+        if (cardWrap) cardWrap.classList.add('is-open');
         cardFront.style.transform = 'translate3d(204px, 0, 0)';
         playSfx('tap');
       }
@@ -2544,11 +2582,25 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
       </div>
     `;
 
+    const soundOn = isSoundEnabled();
     const contentHtml =
       tab === 'voice'
         ? `
           <div class="space-y-2.5">
-            <p class="text-xs" style="color: var(--ink-muted)">选一种牌桌播报风格（自带筹码、炸弹、砸番茄等拟真音效，点「试听」立即感受）：</p>
+            <div class="p-3 rounded-2xl border flex items-center justify-between gap-2.5" style="background: ${soundOn ? 'var(--brand-soft)' : 'var(--surface-subtle)'}; border-color: ${soundOn ? 'color-mix(in srgb, var(--brand) 38%, var(--border-soft))' : 'var(--border-soft)'}">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold flex items-center gap-1.5">
+                  <span>${soundOn ? '🔊' : '🔇'}</span>
+                  <span>${soundOn ? '语音与音效已开启' : '语音播报当前关闭'}</span>
+                </div>
+                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">${soundOn ? '给分、抽庄、转盘、嘴炮均会同步播报' : '点击开启或任选下方语音包，立即发声'}</div>
+              </div>
+              <button id="btn-sheet-sound-toggle" type="button" role="switch" aria-checked="${soundOn}" class="shrink-0">
+                <span class="switch-track ${soundOn ? 'on' : ''}">
+                  <span class="switch-thumb"></span>
+                </span>
+              </button>
+            </div>
             ${VOICE_PACKS.map((p) => {
               const active = p.id === curPackId;
               return `
@@ -2629,6 +2681,19 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
     });
 
     if (tab === 'voice') {
+      document.getElementById('btn-sheet-sound-toggle')?.addEventListener('click', () => {
+        const next = !isSoundEnabled();
+        setSoundEnabled(next);
+        if (next) {
+          playSfx('coin');
+          speakLine(`${getVoicePack().name}已开启`);
+          showToast(`语音已开启：${getVoicePack().name}`);
+        } else {
+          showToast('已关闭语音与音效');
+        }
+        renderApp();
+        render();
+      });
       document.querySelectorAll('.btn-pick-vpack').forEach((b) => {
         b.addEventListener('click', () => {
           const id = b.dataset.pickVpack;
@@ -2642,8 +2707,13 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
       });
       document.querySelectorAll('.btn-preview-vpack').forEach((b) => {
         b.addEventListener('click', () => {
-          if (!isSoundEnabled()) setSoundEnabled(true);
+          const wasOff = !isSoundEnabled();
+          if (wasOff) setSoundEnabled(true);
           previewVoicePack(b.dataset.previewVpack);
+          if (wasOff) {
+            renderApp();
+            render();
+          }
         });
       });
     } else {
@@ -2719,7 +2789,7 @@ function openToolsSheet() {
                   <span style="color: var(--amber)">${iconSvg('Shuffle', 14)}</span>
                   <span>随机抽庄家</span>
                 </div>
-                <div class="text-xs mt-0.5" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</div>
+                <div id="tool-current-dealer" class="text-xs mt-0.5" style="color: var(--ink-muted)">当前庄：${activeRoom.dealerId ? escapeHtml(getSeatName(activeRoom.dealerId)) : '未设'}</div>
               </div>
               <button type="button" id="btn-draw-assign" class="btn-press btn-soft-brand px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">随机抽庄</button>
             </div>
@@ -2769,9 +2839,10 @@ function openToolsSheet() {
     document.getElementById('btn-roll-2').addEventListener('click', () => runRoomTool('roll_dice', { count: 2 }));
     document.getElementById('btn-roll-3').addEventListener('click', () => runRoomTool('roll_dice', { count: 3 }));
     document.getElementById('btn-toggle-pot').addEventListener('click', async () => {
-      const ok = await patchRoomSettings({ potEnabled: !activeRoom.potEnabled });
+      const nextPot = !activeRoom.potEnabled;
+      const ok = await patchRoomSettings({ potEnabled: nextPot });
       if (ok) {
-        activeRoom.potEnabled = !activeRoom.potEnabled;
+        activeRoom.potEnabled = nextPot;
         playSfx('tap');
         render();
       }

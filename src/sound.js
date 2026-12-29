@@ -531,7 +531,9 @@ export function pickRandomWildLine() {
 
 let currentPackId = safeGet(VOICE_PACK_KEY) || 'jianghu';
 if (!VOICE_PACKS.some((p) => p.id === currentPackId)) currentPackId = 'jianghu';
-let soundEnabled = safeGet(VOICE_ENABLED_KEY) !== '0';
+// Always default OFF on fresh page entry: iOS/WeChat WebView blocks async speechSynthesis
+// until the user explicitly taps to enable audio in this session.
+let soundEnabled = false;
 
 export function getVoicePackId() { return currentPackId; }
 export function getVoicePack(id = currentPackId) {
@@ -547,7 +549,9 @@ export function isSoundEnabled() { return soundEnabled; }
 export function setSoundEnabled(val) {
   soundEnabled = Boolean(val);
   safeSet(VOICE_ENABLED_KEY, soundEnabled ? '1' : '0');
-  if (!soundEnabled && 'speechSynthesis' in window) {
+  if (soundEnabled) {
+    unlockAudio(true);
+  } else if ('speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch (_) {}
   }
 }
@@ -578,14 +582,14 @@ function getNoiseBuffer(ctx) {
   return buf;
 }
 
-// Unlock Web Audio & Speech on first tap (crucial for iOS Safari & WeChat)
+// Unlock Web Audio & Speech on user tap (crucial for iOS Safari & WeChat WKWebView)
 let unlocked = false;
-export function unlockAudio() {
-  if (unlocked) return;
-  unlocked = true;
+let speechUnlocked = false;
+export function unlockAudio(withSpeech = false) {
   try {
     const ctx = getCtx();
-    if (ctx) {
+    if (ctx && (!unlocked || ctx.state === 'suspended')) {
+      unlocked = true;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, ctx.currentTime);
@@ -595,6 +599,14 @@ export function unlockAudio() {
       osc.stop(ctx.currentTime + 0.01);
     }
   } catch (_) {}
+
+  if (withSpeech && !speechUnlocked && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    speechUnlocked = true;
+    try {
+      window.speechSynthesis.getVoices?.();
+      window.speechSynthesis.resume?.();
+    } catch (_) {}
+  }
 }
 
 function tone(ctx, { type = 'sine', freq, freqEnd, start, dur, vol = 0.09 }) {
@@ -768,7 +780,7 @@ export function previewVoicePack(packId) {
   const sfxMap = { hype: 'fanfare', roast: 'splat', drama: 'quake_boom', jianghu: 'coin', classic: 'chip' };
   playSfx(sfxMap[pack.id] || 'coin');
   const line = pickFresh(`preview_${pack.id}`, pack.samples || [pack.desc]);
-  setTimeout(() => speakLine(line, { packId: pack.id }), 140);
+  speakLine(line, { packId: pack.id });
 }
 
 // Helper to pick from a pack-keyed dictionary of arrays (falls back to jianghu)
@@ -816,31 +828,54 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
 
   // Pot ante
   if (items.every((x) => x.toId === potId)) {
+    if (items.length === 1) {
+      const from = getSeatName(items[0].fromId);
+      const line = pickPackLine('pot_ante_single', {
+        jianghu: [
+          `${from} 往锅底加注 ${total} 分，气势很足啊！`,
+          `公池进账！${from} 投了 ${total} 分进锅底！`
+        ],
+        roast: [
+          `${from} 往公池扔了 ${total} 分，看最后便宜谁！`,
+          `${from} 主动给锅底加料 ${total} 分，老板大气！`
+        ],
+        drama: [
+          `${from} 直接往公池加码 ${total} 分，大战一触即发！`,
+          `家人们快看，${from} 给锅底添了 ${total} 分！`
+        ],
+        hype: [`${from} 向公池注入 ${total} 分！`],
+        classic: [`${from} 往锅底投入 ${total} 分`]
+      }, pack.id);
+      setTimeout(() => speakLine(line), 120);
+      return;
+    }
+    const perHead = items.every((x) => Number(x.amount) === Number(items[0].amount)) ? Number(items[0].amount) : null;
+    const perTxt = perHead ? `每人 ${perHead} 分，` : '';
     const line = pickPackLine('pot_ante', {
       jianghu: [
-        `全员下锅底，公池攒了 ${total} 分，谁有本事端走？`,
+        `全员下锅底！${perTxt}公池加码 ${total} 分，谁有本事端走？`,
         `锅底加料 ${total} 分，大奖池越滚越大啦！`,
-        `纷纷往锅里投了 ${total} 分，等会儿看谁能吃上这口肉！`,
+        `全桌${perTxt}往锅里投了 ${total} 分，等会儿看谁能吃上这口肉！`,
         `公池又添 ${total} 分，各位大佬各凭本事来抢！`
       ],
       roast: [
-        `又凑锅底 ${total} 分，看最后便宜了哪个老六！`,
-        `公池进账 ${total} 分，感觉最后还是进榜一大哥口袋！`,
+        `全员又凑锅底 ${total} 分，看最后便宜了哪个老六！`,
+        `${perTxt}公池进账 ${total} 分，感觉最后还是进榜一大哥口袋！`,
         `大伙凑了 ${total} 分锅底，有人已经开始两眼放光了！`,
         `锅底多了 ${total} 分，谁手软谁就白打工！`
       ],
       drama: [
-        `家人们，公池直接加码 ${total} 分，这波含金量拉满了！`,
+        `家人们，${perTxt}公池直接加码 ${total} 分，这波含金量拉满了！`,
         `锅底暴涨 ${total} 分！谁端走谁就是今晚的天选之子！`,
         `全员上供 ${total} 分进公池，大战一触即发！`,
         `公池狂攒 ${total} 分，口水都要流出来了家人们！`
       ],
       hype: [
-        `锅底加码 ${total} 分！大战一触即发！`,
+        `全员下底！锅底加码 ${total} 分，大战一触即发！`,
         `奖金池飙升 ${total} 分！决战号角已经吹响！`,
         `公池蓄能 ${total} 分！谁能一锤定音夺走大奖？`
       ],
-      classic: [`下锅底，公池增加 ${total} 分`]
+      classic: [`全员下锅底，${perTxt}公池增加 ${total} 分`]
     }, pack.id);
     setTimeout(() => speakLine(line), 120);
     return;
@@ -1514,100 +1549,293 @@ export function announceInteractFx(ev) {
   playSfx('tap');
 }
 
+export function parseRouletteOutcome(rawPrompt, winnerName) {
+  const prompt = String(rawPrompt || '').trim() || '谁请喝奶茶';
+  const w = String(winnerName || '玩家').trim() || '玩家';
+
+  const presetMap = {
+    '谁请喝奶茶': { kind: 'task', action: '请大家喝奶茶', statement: `由 ${w} 请大家喝奶茶` },
+    '谁来洗牌发牌': { kind: 'task', action: '负责洗牌发牌', statement: `由 ${w} 负责洗牌发牌` },
+    '谁发群红包': { kind: 'task', action: '发群红包', statement: `由 ${w} 发群红包` },
+    '谁表演个才艺': { kind: 'task', action: '表演个才艺', statement: `由 ${w} 表演个才艺` },
+    '下局谁先出': { kind: 'order', action: '下局先出牌', statement: `下局由 ${w} 先出牌` }
+  };
+  if (presetMap[prompt]) return presetMap[prompt];
+
+  const isOrder = /先出|先手|先发|先摸|首出|先开/.test(prompt);
+  if (isOrder) {
+    const statement = prompt.includes('谁') ? prompt.replace(/谁/, `由 ${w} `) : `${prompt}，锁定 ${w}`;
+    const action = prompt.replace(/由?谁来?/, '').trim() || '率先出牌';
+    return { kind: 'order', action, statement };
+  }
+
+  const action = prompt.replace(/^由?谁(?:来|去)?/, '').replace(/谁/g, '').trim() || prompt;
+  const statement = prompt.includes('谁') ? prompt.replace(/由?谁/, `由 ${w} `) : `由 ${w} ${action}`;
+  return { kind: 'task', action, statement };
+}
+
 export function announceToolFx(msg) {
   const pack = getVoicePack();
   if (msg.tool === 'roll_dice') {
     playSfx('dice');
-    const isBig = msg.sum >= msg.dice.length * 5;
-    const isSmall = msg.sum <= msg.dice.length * 2;
-    const line = pickPackLine('tool_dice', {
-      jianghu: isBig
-        ? [
-            `${msg.actorName} 摇出了 ${msg.sum} 点！大手气，红红火火！`,
-            `漂亮！${msg.actorName} 掷出 ${msg.sum} 点高分，谁敢来比？`
-          ]
-        : isSmall
-        ? [
-            `${msg.actorName} 摇出了 ${msg.sum} 点，这点数有点迷你啊！`,
-            `哈哈哈，${msg.actorName} 只摇了 ${msg.sum} 点，重在参与！`
-          ]
-        : [
-            `${msg.actorName} 摇出了 ${msg.sum} 点！`,
-            `骰子停稳，${msg.actorName} 掷得 ${msg.sum} 点！`
-          ],
-      roast: isBig
-        ? [
-            `${msg.actorName} 摇出了 ${msg.sum} 点，这手气绝了，快检查骰子是不是灌铅了！`,
-            `好家伙，${msg.actorName} 摇出 ${msg.sum} 点，运气全用在这上面了吧！`
-          ]
-        : [
-            `${msg.actorName} 摇出了 ${msg.sum} 点，手气有点凉啊兄弟！`,
-            `就摇出 ${msg.sum} 点？${msg.actorName} 建议先去洗把脸！`
-          ],
-      drama: isBig
-        ? [
-            `欧皇附体！${msg.actorName} 一把摇出 ${msg.sum} 点，遥遥领先！`,
-            `卧槽 ${msg.sum} 点！${msg.actorName} 这手气直接起飞！`
-          ]
-        : [
-            `${msg.actorName} 摇出了 ${msg.sum} 点，汗流浃背了吧老弟！`,
-            `家人们快看，${msg.actorName} 摇了个 ${msg.sum} 点，主打一个佛系！`
-          ],
-      hype: [
-        `骰子落定！${msg.actorName} 掷出 ${msg.sum} 点！`,
-        `命运点数揭晓！${msg.actorName} 拿下 ${msg.sum} 点！`
-      ],
-      classic: [`${msg.actorName} 摇出了 ${msg.sum} 点`]
-    }, pack.id);
+    const dice = Array.isArray(msg.dice) && msg.dice.length ? msg.dice.map(Number) : [Number(msg.sum) || 1];
+    const count = dice.length;
+    const sum = Number(msg.sum) || dice.reduce((a, b) => a + b, 0);
+    const maxSum = count * 6;
+    const minSum = count;
+    const allSame = count >= 2 && dice.every((v) => v === dice[0]);
+    const isMax = sum === maxSum;
+    const isMin = sum === minSum;
+    const isBig = sum >= Math.ceil(count * 4.5);
+    const isSmall = sum <= Math.floor(count * 2.5);
+    const a = msg.actorName || '玩家';
+
+    const rollPhrase =
+      count === 3 && allSame
+        ? `摇出三个 ${dice[0]} 豹子，合计 ${sum} 点`
+        : count === 2 && allSame
+        ? `摇出一对 ${dice[0]}，合计 ${sum} 点`
+        : count >= 2
+        ? `${count} 颗骰子摇出 ${sum} 点`
+        : `摇出了 ${sum} 点`;
+
+    let tier = 'mid';
+    if (isMax) tier = 'max';
+    else if (isMin) tier = 'min';
+    else if (allSame) tier = 'same';
+    else if (isBig) tier = 'big';
+    else if (isSmall) tier = 'small';
+
+    const pools = {
+      max: {
+        jianghu: [
+          `满点天花板！${a} ${rollPhrase}，这手气简直逆天了！`,
+          `哇塞！${a} ${rollPhrase}，满分欧皇实至名归！`
+        ],
+        roast: [
+          `满点 ${sum} 点！${a} ${rollPhrase}，快检查骰子是不是灌铅了！`,
+          `离谱！${a} 直接${rollPhrase}，把全年的运气全花光了吧！`
+        ],
+        drama: [
+          `欧皇降世！${a} ${rollPhrase}，直接拉满遥遥领先！`,
+          `家人们快膜拜！${a} ${rollPhrase}，这手气直接原地起飞！`
+        ],
+        hype: [
+          `巅峰满点诞生！${a} ${rollPhrase}，震撼全场！`,
+          `不可思议的满点！${a} ${rollPhrase}！`
+        ],
+        classic: [`满点！${a} ${rollPhrase}`]
+      },
+      min: {
+        jianghu: [
+          `哈哈哈保底啦！${a} ${rollPhrase}，也算一种反向欧皇！`,
+          `${a} ${rollPhrase}，最小点数成功避开所有大点！`
+        ],
+        roast: [
+          `哈哈哈哈 ${a} ${rollPhrase}，建议先去洗把脸再来摇！`,
+          `绝了！${a} 精准摇出最小点，${rollPhrase}，手气有点凉啊！`
+        ],
+        drama: [
+          `汗流浃背了吧老弟！${a} ${rollPhrase}，反向满贯达成！`,
+          `家人们笑不活了，${a} ${rollPhrase}，主打一个精准垫底！`
+        ],
+        hype: [
+          `戏剧性拉满！${a} ${rollPhrase}，开出全场最小点数！`,
+          `反转降临！${a} ${rollPhrase}！`
+        ],
+        classic: [`最小点！${a} ${rollPhrase}`]
+      },
+      same: {
+        jianghu: [
+          `好手气！${a} ${rollPhrase}，整齐划一！`,
+          `漂亮！${a} ${rollPhrase}，这都能摇到一起！`
+        ],
+        roast: [
+          `哎哟不错哦！${a} ${rollPhrase}，这手抖得挺有节奏！`,
+          `有点东西！${a} ${rollPhrase}，差点就以为你出老千了！`
+        ],
+        drama: [
+          `家人们快看奇观！${a} ${rollPhrase}，主打一个默契！`,
+          `尊嘟假嘟？${a} ${rollPhrase}，手气有点玄学在身上！`
+        ],
+        hype: [
+          `精准同步！${a} ${rollPhrase}！`,
+          `罕见牌面！${a} ${rollPhrase}！`
+        ],
+        classic: [`${a} ${rollPhrase}`]
+      },
+      big: {
+        jianghu: [
+          `${a} ${rollPhrase}！大手气，红红火火！`,
+          `漂亮！${a} ${rollPhrase}，高分领先谁敢来比？`
+        ],
+        roast: [
+          `${a} ${rollPhrase}，这手气挺旺啊，快看看骰子有没有猫腻！`,
+          `好家伙，${a} ${rollPhrase}，运气全用在这上面了吧！`
+        ],
+        drama: [
+          `欧皇附体！${a} ${rollPhrase}，气势直接起飞！`,
+          `漂亮家人们！${a} ${rollPhrase}，这手气顶呱呱！`
+        ],
+        hype: [
+          `高点来袭！${a} ${rollPhrase}！`,
+          `强势出击！${a} ${rollPhrase}！`
+        ],
+        classic: [`${a} ${rollPhrase}`]
+      },
+      small: {
+        jianghu: [
+          `${a} ${rollPhrase}，这点数有点迷你啊！`,
+          `哈哈哈，${a} ${rollPhrase}，重在参与！`
+        ],
+        roast: [
+          `${a} ${rollPhrase}，手气稍微有点凉啊兄弟！`,
+          `${a} ${rollPhrase}，看来是在攒人品憋大招呢！`
+        ],
+        drama: [
+          `${a} ${rollPhrase}，小巧精致主打一个佛系！`,
+          `家人们快看，${a} ${rollPhrase}，把好运留给打牌吧！`
+        ],
+        hype: [
+          `骰子落定！${a} ${rollPhrase}！`,
+          `点数揭晓！${a} ${rollPhrase}！`
+        ],
+        classic: [`${a} ${rollPhrase}`]
+      },
+      mid: {
+        jianghu: [
+          `骰子停稳，${a} ${rollPhrase}，中规中矩！`,
+          `${a} ${rollPhrase}，稳稳当当不偏不倚！`
+        ],
+        roast: [
+          `${a} ${rollPhrase}，不赢不输主打一个端水大师！`,
+          `${a} ${rollPhrase}，不多不少刚刚好，看下一位怎么摇！`
+        ],
+        drama: [
+          `家人们看好了，${a} ${rollPhrase}，情绪相当稳定！`,
+          `${a} ${rollPhrase}，四平八稳看谁能超过他！`
+        ],
+        hype: [
+          `骰子落定！${a} ${rollPhrase}！`,
+          `命运点数揭晓！${a} ${rollPhrase}！`
+        ],
+        classic: [`${a} ${rollPhrase}`]
+      }
+    };
+
+    const line = pickPackLine(`tool_dice_${tier}`, pools[tier], pack.id);
     setTimeout(() => speakLine(line), 260);
   } else if (msg.tool === 'draw_dealer') {
     playSfx('fanfare');
-    const line = pickPackLine('tool_dealer', {
-      jianghu: [
-        `恭喜 ${msg.winnerName} 抽中本局庄家，掌舵开局！`,
-        `花落 ${msg.winnerName} 家！有请新庄家发号施令！`,
-        `新庄家诞生！${msg.winnerName} 气势如虹，开干！`
-      ],
-      roast: [
-        `天选之子诞生！恭喜 ${msg.winnerName} 喜提庄家，大家快盯着他！`,
-        `哈哈，${msg.winnerName} 坐庄啦，全桌火力记得集中瞄准他！`,
-        `有请本局重点关照对象 ${msg.winnerName} 登台坐庄！`
-      ],
-      drama: [
-        `尊贵的庄家大人 ${msg.winnerName} 驾到，全员起立迎接！`,
-        `家人们快鼓掌！${msg.winnerName} 喜提庄家宝座，遥遥领先！`
-      ],
-      hype: [
-        `庄家席位揭晓！有请 ${msg.winnerName} 登台坐庄！`,
-        `荣耀加冕！${msg.winnerName} 正式接管本局庄位！`
-      ],
-      classic: [`恭喜 ${msg.winnerName} 抽中本局庄家`]
-    }, pack.id);
+    const w = msg.winnerName || '玩家';
+    const assignDealer = msg.assignDealer !== false;
+    const isRepeat = Boolean(msg.isRepeatDealer);
+
+    const dealerPool = !assignDealer
+      ? {
+          jianghu: [`随机点名结果出炉，选中了 ${w}！`],
+          roast: [`天选之子诞生，随机点名锁定 ${w}！`],
+          drama: [`聚光灯给到 ${w}，随机点名就是你啦！`],
+          hype: [`点名揭晓，获选者正是 ${w}！`],
+          classic: [`随机点名选中 ${w}`]
+        }
+      : isRepeat
+      ? {
+          jianghu: [
+            `哈哈还是 ${w}！蝉联本局庄家，连庄手气挡不住！`,
+            `宝座纹丝不动！${w} 继续连庄坐镇！`
+          ],
+          roast: [
+            `好家伙又是 ${w}！连庄宝座焊死在你身上了吧！`,
+            `兜兜转转还是 ${w} 坐庄，大家继续重点关照他！`
+          ],
+          drama: [
+            `尊嘟假嘟？又是 ${w} 蝉联庄家，这位置非你莫属了！`,
+            `家人们快看，${w} 强势连庄，遥遥领先！`
+          ],
+          hype: [
+            `蝉联庄位！${w} 强势连庄，继续掌控全场！`,
+            `卫冕成功！${w} 再度接管庄家席位！`
+          ],
+          classic: [`${w} 蝉联本局庄家`]
+        }
+      : {
+          jianghu: [
+            `恭喜 ${w} 抽中本局庄家，掌舵开局！`,
+            `花落 ${w} 家！有请新庄家发号施令！`,
+            `新庄家诞生！${w} 气势如虹，开干！`
+          ],
+          roast: [
+            `天选之子诞生！恭喜 ${w} 喜提庄家，大家快盯着他！`,
+            `哈哈，${w} 坐庄啦，全桌火力记得集中瞄准他！`,
+            `有请本局重点关照对象 ${w} 登台坐庄！`
+          ],
+          drama: [
+            `尊贵的庄家大人 ${w} 驾到，全员起立迎接！`,
+            `家人们快鼓掌！${w} 喜提庄家宝座，遥遥领先！`
+          ],
+          hype: [
+            `庄家席位揭晓！有请 ${w} 登台坐庄！`,
+            `荣耀加冕！${w} 正式接管本局庄位！`
+          ],
+          classic: [`恭喜 ${w} 抽中本局庄家`]
+        };
+
+    const line = pickPackLine(isRepeat ? 'tool_dealer_repeat' : 'tool_dealer', dealerPool, pack.id);
     setTimeout(() => speakLine(line), 180);
   } else if (msg.tool === 'roulette') {
     playSfx('fanfare');
-    const line = pickPackLine('tool_roulette', {
-      jianghu: [
-        `点名结果出炉！${msg.prompt}，就是 ${msg.winnerName} 啦！`,
-        `命运指针停在了 ${msg.winnerName}！${msg.prompt}，愿赌服输哦！`,
-        `恭喜天选幸运儿 ${msg.winnerName} 喜提任务：${msg.prompt}！`
-      ],
-      roast: [
-        `命运转盘停下啦！${msg.prompt}，恭喜幸运儿 ${msg.winnerName}，愿赌服输哦！`,
-        `哈哈哈跑不掉啦！${msg.winnerName} 光荣中签：${msg.prompt}！`,
-        `全桌鼓掌欢送 ${msg.winnerName} 执行神圣使命：${msg.prompt}！`
-      ],
-      drama: [
-        `家人们快看大冤种诞生！${msg.prompt}，直接锁定 ${msg.winnerName}！`,
-        `天选显眼包就是 ${msg.winnerName}！${msg.prompt}，不许反悔哦！`,
-        `命运的齿轮转动了！${msg.winnerName} 逃不过这一劫：${msg.prompt}！`
-      ],
-      hype: [
-        `命运转盘终极裁决！${msg.prompt}，获选者正是 ${msg.winnerName}！`,
-        `聚光灯锁定 ${msg.winnerName}！${msg.prompt}，全场欢呼！`
-      ],
-      classic: [`转盘结果：${msg.prompt}，选中 ${msg.winnerName}`]
-    }, pack.id);
+    const w = msg.winnerName || '玩家';
+    const { kind, action, statement } = parseRouletteOutcome(msg.prompt, w);
+
+    const roulettePool =
+      kind === 'order'
+        ? {
+            jianghu: [
+              `转盘停稳！${statement}，请亮出你的第一手！`,
+              `先手签落定！${statement}，祝你旗开得胜！`,
+              `结果揭晓！${statement}，掌控开局节奏！`
+            ],
+            roast: [
+              `点名结束！${statement}，可别盯着牌想半天哦！`,
+              `命运指针停在了 ${w}！${statement}，出牌手别抖啊！`,
+              `快准备！${statement}，全场都看着你的第一手呢！`
+            ],
+            drama: [
+              `命运指针落地！${statement}，气势给我拿出来！`,
+              `聚光灯给到 ${w}！${statement}，直接带飞全场！`,
+              `开局先锋锁定 ${w}！${statement}，给我起飞！`
+            ],
+            hype: [
+              `先手权归属揭晓！${statement}，抢占先机！`,
+              `命运转盘定音！${statement}，吹响进攻号角！`
+            ],
+            classic: [`转盘结果：${statement}`]
+          }
+        : {
+            jianghu: [
+              `点名结果出炉！${statement}，愿赌服输哦！`,
+              `命运指针停在了 ${w}！快去${action}，大家快鼓掌！`,
+              `恭喜天选幸运儿 ${w}，这回轮到你${action}啦！`
+            ],
+            roast: [
+              `命运转盘停下啦！${statement}，想赖账可不行哦！`,
+              `哈哈哈跑不掉啦！转盘锁定 ${w}，赶紧${action}吧！`,
+              `全桌鼓掌欢送 ${w} 执行光荣使命：${action}！`
+            ],
+            drama: [
+              `家人们快看天选幸运儿诞生！${statement}，不许反悔哦！`,
+              `命运的齿轮转动了！${w} 逃不掉啦，快去${action}！`,
+              `天选显眼包就是 ${w}！今晚就安排你${action}！`
+            ],
+            hype: [
+              `命运转盘终极裁决！${statement}，全场欢呼！`,
+              `聚光灯锁定 ${w}！有请 ${w} ${action}！`
+            ],
+            classic: [`转盘结果：${statement}`]
+          };
+
+    const line = pickPackLine(`tool_roulette_${kind}`, roulettePool, pack.id);
     setTimeout(() => speakLine(line), 200);
   }
 }

@@ -716,8 +716,10 @@ app.post('/api/rooms/:code/tool', (req, res) => {
 
   if (action === 'draw_dealer') {
     if (!room.seats.length) return res.status(400).json({ error: '房间暂无玩家' });
+    const prevDealerId = room.dealerId || null;
     const winner = room.seats[Math.floor(Math.random() * room.seats.length)];
     const assignDealer = req.body?.assignDealer !== false;
+    const isRepeatDealer = Boolean(assignDealer && prevDealerId && prevDealerId === winner.id);
     if (assignDealer) {
       room.dealerId = winner.id;
       room.updatedAt = now;
@@ -733,6 +735,7 @@ app.post('/api/rooms/:code/tool', (req, res) => {
       winnerId: winner.id,
       winnerName: winner.name,
       assignDealer,
+      isRepeatDealer,
       room: snapshot,
       ts: now
     };

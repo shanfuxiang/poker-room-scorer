@@ -461,12 +461,30 @@ input[type="number"] { -moz-appearance: textfield; }
 }
 .dice-tumble { animation: diceTumble 420ms cubic-bezier(0.2, 1.1, 0.4, 1); }
 
-/* Roulette Spotlight Seat */
+/* Roulette Spotlight Seat — opaque surface so underlying swipe tray never bleeds through */
 .roulette-active {
   border-color: var(--amber) !important;
-  background: var(--amber-soft) !important;
-  transform: scale(1.04);
-  box-shadow: 0 0 0 3px var(--gold-ring);
+  background: color-mix(in srgb, var(--amber) 22%, var(--surface)) !important;
+  box-shadow: inset 0 0 0 2px var(--amber), 0 0 20px color-mix(in srgb, var(--amber) 38%, transparent) !important;
+}
+.seat-node.roulette-active {
+  transform: scale(1.03);
+  z-index: 15;
+}
+.roulette-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 20;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px -2px rgba(245, 158, 11, 0.55);
+  pointer-events: none;
+  animation: deltaPop 240ms cubic-bezier(0.2, 1.2, 0.4, 1);
 }
 
 /* Gold Pot Banner */
@@ -602,6 +620,14 @@ input[type="number"] { -moz-appearance: textfield; }
   gap: 6px;
   padding-left: 10px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 16%, var(--surface-subtle)) 0%, var(--surface-subtle) 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.card-swipe-wrap.is-swiping .card-swipe-tray,
+.card-swipe-wrap.is-open .card-swipe-tray {
+  opacity: 1;
+  pointer-events: auto;
 }
 .card-swipe-front {
   position: relative;
