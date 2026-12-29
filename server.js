@@ -466,10 +466,11 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
   res.json({ room: snapshot });
 });
 
-// Track per-actor combo streak for rapid prop throws
+// Track per-actor combo streak for rapid prop throws & takeover cooldown
 const interactCombos = new Map();
+const takeoverCooldown = new Map();
 
-// Real-time Table Interactions: Barrage / Voice Taunts / Combo Props / Fireworks
+// Real-time Table Interactions: Barrage / Voice Taunts / Combo Props / Fireworks / Full-Screen Takeover
 app.post('/api/rooms/:code/interact', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -479,22 +480,32 @@ app.post('/api/rooms/:code/interact', (req, res) => {
   if (!actor) return res.status(403).json({ error: '请先入座' });
 
   const now = Date.now();
-  const lastAt = interactCooldown.get(actorId) || 0;
-  if (now - lastAt < 240) {
-    return res.status(429).json({ error: '手速太快啦，慢半拍~' });
-  }
-  interactCooldown.set(actorId, now);
-
-  const allowedKinds = new Set(['poke', 'taunt', 'fireworks', 'barrage']);
+  const allowedKinds = new Set(['poke', 'taunt', 'fireworks', 'takeover', 'barrage']);
   const kind = allowedKinds.has(req.body?.kind) ? req.body.kind : 'barrage';
+
+  if (kind === 'takeover') {
+    const lastT = takeoverCooldown.get(actorId) || 0;
+    if (now - lastT < 1500) {
+      return res.status(429).json({ error: '霸屏冷却中，稍等 1 秒再放~' });
+    }
+    takeoverCooldown.set(actorId, now);
+  } else {
+    const lastAt = interactCooldown.get(actorId) || 0;
+    if (now - lastAt < 240) {
+      return res.status(429).json({ error: '手速太快啦，慢半拍~' });
+    }
+    interactCooldown.set(actorId, now);
+  }
+
   const propType = cleanStr(req.body?.propType, 24, kind);
+  const takeoverType = cleanStr(req.body?.takeoverType, 32);
   const voiceKey = cleanStr(req.body?.voiceKey, 32);
   const emoji = cleanStr(req.body?.emoji, 8, '💬');
-  const text = cleanStr(req.body?.text, 40);
+  const text = cleanStr(req.body?.text, 44);
   const targetId = cleanStr(req.body?.targetId, 64);
   const target = targetId ? room.seats.find((s) => s.id === targetId) : null;
 
-  if (!text && !emoji && kind !== 'fireworks') {
+  if (!text && !emoji && kind !== 'fireworks' && kind !== 'takeover') {
     return res.status(400).json({ error: '互动内容为空' });
   }
 
@@ -512,6 +523,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
     id: 'ev_' + now + '_' + Math.random().toString(36).slice(2, 5),
     kind,
     propType,
+    takeoverType,
     voiceKey,
     combo,
     actorId: actor.id,

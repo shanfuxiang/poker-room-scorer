@@ -58,6 +58,63 @@ export const POKE_PROPS = [
   { id: 'cheers', emoji: '🍻', label: '碰一杯', sfx: 'cheers', hitFx: 'glow', isHostile: false, splat: '✨' }
 ];
 
+export const TAKEOVER_EFFECTS = [
+  {
+    id: 'king_bomb',
+    emoji: '🚀',
+    name: '超级王炸霸屏',
+    short: '王炸霸屏',
+    desc: '全屏剧烈震动 + 冲击波核爆',
+    sfx: 'quake_boom',
+    accent: '#ef4444'
+  },
+  {
+    id: 'gold_rain',
+    emoji: '💰',
+    name: '赌神金币雨',
+    short: '金币雨',
+    desc: '聚光灯旋转 + 满屏金币暴富雨',
+    sfx: 'jackpot_rain',
+    accent: '#f59e0b'
+  },
+  {
+    id: 'spring_bloom',
+    emoji: '🌸',
+    name: '春天满屏花雨',
+    short: '春天花雨',
+    desc: '唯美樱花飘落 + 春天零封霸屏',
+    sfx: 'spring_harp',
+    accent: '#ec4899'
+  },
+  {
+    id: 'tomato_storm',
+    emoji: '🍅',
+    name: '番茄糊脸风暴',
+    short: '番茄风暴',
+    desc: '满屏番茄鸡蛋啪叽糊在玻璃上',
+    sfx: 'splat_storm',
+    accent: '#f97316'
+  },
+  {
+    id: 'lightning_hurry',
+    emoji: '⚡',
+    name: '闪电催牌警报',
+    short: '闪电催牌',
+    desc: '雷电闪屏 + 红色警戒全屏催出牌',
+    sfx: 'lightning_zap',
+    accent: '#eab308'
+  },
+  {
+    id: 'grand_fireworks',
+    emoji: '🎆',
+    name: '豪华礼花盛典',
+    short: '豪华烟花',
+    desc: '暗夜星空 + 多波礼花连续绽放',
+    sfx: 'fireworks',
+    accent: '#8b5cf6'
+  }
+];
+
 export const VOICE_TAUNTS = [
   {
     key: 'hurry',
@@ -303,7 +360,40 @@ export function playSfx(kind) {
       });
       if (kind === 'fireworks') {
         noiseBurst(ctx, { start: t + 0.15, dur: 0.35, filterFreq: 2400, filterType: 'bandpass', vol: 0.1 });
+        noiseBurst(ctx, { start: t + 0.48, dur: 0.32, filterFreq: 2800, filterType: 'bandpass', vol: 0.09 });
       }
+    } else if (kind === 'quake_boom') {
+      // Rocket whistle -> massive sub-bass nuclear blast + rumble
+      tone(ctx, { type: 'sine', freq: 920, freqEnd: 240, start: t, dur: 0.18, vol: 0.09 });
+      tone(ctx, { type: 'sine', freq: 140, freqEnd: 26, start: t + 0.16, dur: 0.58, vol: 0.28 });
+      tone(ctx, { type: 'sawtooth', freq: 88, freqEnd: 24, start: t + 0.16, dur: 0.45, vol: 0.14 });
+      noiseBurst(ctx, { start: t + 0.15, dur: 0.55, filterFreq: 380, filterType: 'lowpass', vol: 0.26 });
+      noiseBurst(ctx, { start: t + 0.22, dur: 0.36, filterFreq: 1600, filterType: 'bandpass', vol: 0.14 });
+    } else if (kind === 'jackpot_rain') {
+      // Slot jackpot shimmer + cascading coins
+      const scale = [784, 988, 1175, 1318, 1568, 1976, 2093, 2637];
+      scale.forEach((f, i) => {
+        tone(ctx, { type: 'triangle', freq: f, start: t + i * 0.055, dur: 0.22, vol: 0.075 });
+      });
+    } else if (kind === 'spring_harp') {
+      // Sweeping magical pentatonic harp flourish
+      const notes = [523, 587, 659, 784, 880, 1046, 1175, 1318, 1568];
+      notes.forEach((f, i) => {
+        tone(ctx, { type: 'sine', freq: f, start: t + i * 0.048, dur: 0.36, vol: 0.065 });
+      });
+    } else if (kind === 'splat_storm') {
+      // Rapid triple tomato splat impact
+      [0, 0.14, 0.29].forEach((offset, i) => {
+        tone(ctx, { type: 'sawtooth', freq: 390 - i * 35, freqEnd: 72, start: t + offset, dur: 0.15, vol: 0.11 });
+        noiseBurst(ctx, { start: t + offset + 0.015, dur: 0.14, filterFreq: 980, filterType: 'bandpass', vol: 0.16 });
+      });
+    } else if (kind === 'lightning_zap') {
+      // Crackling thunderbolt + urgent double siren
+      noiseBurst(ctx, { start: t, dur: 0.24, filterFreq: 2600, filterType: 'highpass', vol: 0.18 });
+      tone(ctx, { type: 'sawtooth', freq: 1480, freqEnd: 180, start: t, dur: 0.22, vol: 0.11 });
+      [0.2, 0.38].forEach((off) => {
+        tone(ctx, { type: 'square', freq: 1180, freqEnd: 1520, start: t + off, dur: 0.13, vol: 0.06 });
+      });
     }
   } catch (_) {}
 }
@@ -514,6 +604,54 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
 
 export function announceInteractFx(ev) {
   const pack = getVoicePack();
+
+  if (ev.kind === 'takeover') {
+    const fx = TAKEOVER_EFFECTS.find((x) => x.id === ev.takeoverType) || TAKEOVER_EFFECTS[0];
+    playSfx(fx.sfx);
+    const a = ev.actorName || '玩家';
+    const targetSuffix = ev.targetName ? `直指 ${ev.targetName}` : '';
+    const map = {
+      king_bomb: {
+        jianghu: `王炸霸屏！${a} 掀桌子啦，全场起立避让！`,
+        roast: `${a} 直接丢核弹霸屏了，这把谁顶得住啊！`,
+        hype: `核能警告！${a} 释放超级王炸，震撼全场！`,
+        classic: `${a} 释放王炸霸屏！`
+      },
+      gold_rain: {
+        jianghu: `赌神降临！${a} 撒起满屏金币雨，今天财运挡不住！`,
+        roast: `${a} 飘了飘了，直接开启土豪金币雨霸屏！`,
+        hype: `金色传说！${a} 引爆全屏金币风暴！`,
+        classic: `${a} 发起金币雨霸屏`
+      },
+      spring_bloom: {
+        jianghu: `满屏樱花盛开！${a} 春天清场，赢得优雅！`,
+        roast: `${a} 放起春天花雨，伤害性不大，侮辱性极强！`,
+        hype: `绝美春天！${a} 点亮全场樱花盛典！`,
+        classic: `${a} 发起春天花雨霸屏`
+      },
+      tomato_storm: {
+        jianghu: `啪叽啪叽！${a} 发动满屏番茄风暴${targetSuffix}，快躲开！`,
+        roast: `全屏番茄糊脸！${a} 发起无差别蔬菜轰炸！`,
+        hype: `番茄风暴降临！${a} 瞬间淹没全场屏幕！`,
+        classic: `${a} 发起番茄风暴霸屏`
+      },
+      lightning_hurry: {
+        jianghu: `全屏闪电警报！${a} 喊你快出牌，花儿都要谢成干花了！`,
+        roast: `天打雷劈催牌警告！${a} 等得电池都要掉光了，快出牌！`,
+        hype: `红色警报！${a} 启动雷电倒计时催牌！`,
+        classic: `${a} 全屏闪电催牌！`
+      },
+      grand_fireworks: {
+        jianghu: `${a} 承包了今晚的豪华烟花，祝全桌把把天胡！`,
+        roast: `${a} 放起豪华礼花，看来今晚准备请大家喝奶茶了！`,
+        hype: `盛大烟花盛典！${a} 点燃整片牌桌夜空！`,
+        classic: `${a} 发起豪华烟花霸屏`
+      }
+    };
+    const spoken = map[fx.id]?.[pack.id];
+    if (spoken) setTimeout(() => speakLine(spoken), 220);
+    return;
+  }
 
   if (ev.kind === 'fireworks') {
     playSfx('fireworks');

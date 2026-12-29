@@ -222,3 +222,146 @@ export function launchTableFireworks() {
     });
   } catch (_) {}
 }
+
+// ============================================================
+// 5. FULL-SCREEN TAKEOVER ("全屏霸屏动效") ENGINE (6 CINEMA MODES)
+// ============================================================
+let takeoverTimer = null;
+
+export function launchFullScreenTakeover(type, { title, subtitle, actorName } = {}) {
+  const existing = document.getElementById('takeover-stage');
+  if (existing) existing.remove();
+  clearTimeout(takeoverTimer);
+
+  const stage = document.createElement('div');
+  stage.id = 'takeover-stage';
+  stage.className = 'fixed inset-0 z-[70] flex items-center justify-center overflow-hidden select-none takeover-fade-in';
+
+  const byline = actorName ? `由 ${actorName} 触发 · 轻触任意处提前关闭` : '轻触任意处提前关闭';
+  const appEl = document.getElementById('app');
+
+  const dismiss = () => {
+    clearTimeout(takeoverTimer);
+    stage.classList.add('takeover-fade-out');
+    setTimeout(() => stage.remove(), 260);
+  };
+  stage.addEventListener('click', dismiss);
+
+  if (type === 'king_bomb') {
+    stage.style.background = 'radial-gradient(circle at center, rgba(239,68,68,0.42) 0%, rgba(15,10,18,0.82) 72%)';
+    if (appEl) {
+      appEl.classList.remove('screen-quake');
+      void appEl.offsetWidth;
+      appEl.classList.add('screen-quake');
+      setTimeout(() => appEl.classList.remove('screen-quake'), 720);
+    }
+    try { navigator.vibrate?.([140, 40, 180, 40, 120]); } catch (_) {}
+    stage.innerHTML = `
+      <div class="takeover-shockwave"></div>
+      <div class="takeover-shockwave" style="animation-delay: 180ms;"></div>
+      <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border border-red-400/50 max-w-[88vw]"
+        style="background: linear-gradient(155deg, rgba(185,28,28,0.92), rgba(24,10,16,0.95)); box-shadow: 0 24px 64px rgba(239,68,68,0.55)">
+        <div class="text-6xl mb-2 drop-shadow-lg">🚀💥</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-amber-300 drop-shadow">${esc(title || '超级王炸 · 轰炸全场！')}</div>
+        <div class="text-sm font-bold text-white/90 mt-1.5">${esc(subtitle || '全场起立避让，气场拉满！')}</div>
+        <div class="text-[11px] text-white/55 mt-3">${esc(byline)}</div>
+      </div>
+    `;
+    try {
+      confetti({ particleCount: 90, spread: 120, startVelocity: 42, origin: { y: 0.52 }, colors: ['#ef4444', '#f97316', '#facc15', '#ffffff'] });
+    } catch (_) {}
+  } else if (type === 'gold_rain') {
+    stage.style.background = 'radial-gradient(circle at center, rgba(245,158,11,0.34) 0%, rgba(16,12,6,0.78) 76%)';
+    const coins = Array.from({ length: 30 }, (_, i) => {
+      const left = (i * 3.4 + (i % 3) * 2) % 98;
+      const delay = (i * 75) % 1300;
+      const dur = 1650 + (i % 5) * 240;
+      const sym = i % 4 === 0 ? '💰' : i % 4 === 1 ? '🪙' : i % 4 === 2 ? '✨' : '👑';
+      const sz = 24 + (i % 3) * 8;
+      return `<span class="takeover-rain-drop" style="left:${left}%; font-size:${sz}px; animation-delay:${delay}ms; animation-duration:${dur}ms">${sym}</span>`;
+    }).join('');
+    stage.innerHTML = `
+      <div class="takeover-sunburst"></div>
+      <div class="absolute inset-0 pointer-events-none overflow-hidden">${coins}</div>
+      <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border border-amber-300/60 max-w-[88vw]"
+        style="background: linear-gradient(155deg, rgba(180,83,9,0.92), rgba(28,18,6,0.95)); box-shadow: 0 24px 64px rgba(245,158,11,0.48)">
+        <div class="text-6xl mb-2 drop-shadow-lg">👑💰</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-amber-200 drop-shadow">${esc(title || '赌神降临 · 满屏金币雨！')}</div>
+        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '财神附体，把把收米挡不住！')}</div>
+        <div class="text-[11px] text-amber-100/60 mt-3">${esc(byline)}</div>
+      </div>
+    `;
+  } else if (type === 'spring_bloom') {
+    stage.style.background = 'radial-gradient(circle at center, rgba(236,72,153,0.28) 0%, rgba(30,12,24,0.72) 78%)';
+    const petals = Array.from({ length: 32 }, (_, i) => {
+      const left = (i * 3.3) % 100;
+      const delay = (i * 80) % 1400;
+      const dur = 1900 + (i % 4) * 320;
+      const sym = i % 3 === 0 ? '🌸' : i % 3 === 1 ? '🌺' : '✨';
+      const sz = 20 + (i % 3) * 7;
+      return `<span class="takeover-petal-drop" style="left:${left}%; font-size:${sz}px; animation-delay:${delay}ms; animation-duration:${dur}ms">${sym}</span>`;
+    }).join('');
+    stage.innerHTML = `
+      <div class="absolute inset-0 pointer-events-none overflow-hidden">${petals}</div>
+      <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border border-pink-300/60 max-w-[88vw]"
+        style="background: linear-gradient(155deg, rgba(190,24,93,0.9), rgba(45,12,32,0.94)); box-shadow: 0 24px 64px rgba(236,72,153,0.45)">
+        <div class="text-6xl mb-2 drop-shadow-lg">🌸✨</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-pink-100 drop-shadow">${esc(title || '春天清场 · 满屏花雨！')}</div>
+        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '对手一张未出，优雅拿下全桌！')}</div>
+        <div class="text-[11px] text-pink-100/60 mt-3">${esc(byline)}</div>
+      </div>
+    `;
+  } else if (type === 'tomato_storm') {
+    stage.style.background = 'rgba(20, 12, 10, 0.56)';
+    const splats = Array.from({ length: 16 }, (_, i) => {
+      const x = 8 + ((i * 23 + (i % 4) * 11) % 84);
+      const y = 10 + ((i * 19 + (i % 3) * 13) % 76);
+      const delay = i * 65;
+      const sym = i % 3 === 0 ? '🍳' : '🍅';
+      const sz = 44 + (i % 3) * 14;
+      return `<span class="takeover-splat-glass" style="left:${x}%; top:${y}%; font-size:${sz}px; animation-delay:${delay}ms">${sym}</span>`;
+    }).join('');
+    stage.innerHTML = `
+      <div class="absolute inset-0 pointer-events-none overflow-hidden">${splats}</div>
+      <div class="takeover-banner relative z-10 text-center px-6 py-5 rounded-3xl border border-orange-300/60 max-w-[86vw]"
+        style="background: linear-gradient(155deg, rgba(194,65,12,0.92), rgba(38,14,8,0.94)); box-shadow: 0 20px 56px rgba(249,115,22,0.45)">
+        <div class="text-5xl mb-1.5">🍅🍳</div>
+        <div class="text-xl sm:text-2xl font-black text-amber-100">${esc(title || '全屏番茄糊脸风暴！')}</div>
+        <div class="text-xs font-bold text-white/90 mt-1">${esc(subtitle || '屏幕全是番茄酱，快拿雨刷刮一刮！')}</div>
+        <div class="text-[11px] text-white/60 mt-2.5">${esc(byline)}</div>
+      </div>
+    `;
+  } else if (type === 'lightning_hurry') {
+    stage.style.background = 'radial-gradient(circle at center, rgba(234,179,8,0.32) 0%, rgba(12,14,24,0.84) 74%)';
+    try { navigator.vibrate?.([100, 60, 100, 60, 140]); } catch (_) {}
+    stage.innerHTML = `
+      <div class="takeover-flash-strobe"></div>
+      <div class="takeover-hazard-stripe top-0"></div>
+      <div class="takeover-hazard-stripe bottom-0"></div>
+      <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border-2 border-yellow-400/80 max-w-[88vw]"
+        style="background: linear-gradient(155deg, rgba(30,27,75,0.94), rgba(15,18,32,0.96)); box-shadow: 0 24px 64px rgba(234,179,8,0.45)">
+        <div class="text-6xl mb-2 animate-bounce">⚡⏰</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-yellow-300">${esc(title || '全屏闪电催牌警报！')}</div>
+        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '快点出牌吧，花儿都要谢成干花了！')}</div>
+        <div class="text-[11px] text-yellow-100/60 mt-3">${esc(byline)}</div>
+      </div>
+    `;
+  } else {
+    // grand_fireworks
+    stage.style.background = 'radial-gradient(circle at center, rgba(88,28,135,0.36) 0%, rgba(8,10,24,0.82) 78%)';
+    stage.innerHTML = `
+      <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border border-purple-300/50 max-w-[88vw]"
+        style="background: linear-gradient(155deg, rgba(76,29,149,0.9), rgba(15,12,36,0.94)); box-shadow: 0 24px 64px rgba(139,92,246,0.45)">
+        <div class="text-6xl mb-2 drop-shadow-lg">🎆🎇</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-amber-200">${esc(title || '豪华礼花盛典！')}</div>
+        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '承包今晚全桌烟花，祝各位把把好牌！')}</div>
+        <div class="text-[11px] text-purple-100/60 mt-3">${esc(byline)}</div>
+      </div>
+    `;
+    launchTableFireworks();
+    setTimeout(() => launchTableFireworks(), 750);
+  }
+
+  document.body.appendChild(stage);
+  takeoverTimer = setTimeout(dismiss, 3100);
+}
