@@ -201,8 +201,19 @@ let wsConnected = false;
 let reconnectTimer = null;
 let pingTimer = null;
 
+const LAYOUT_KEY = 'poker_cn_layout_v1';
+const SEAT_PRESETS = [
+  { count: 2, label: '2人', sub: '单挑' },
+  { count: 3, label: '3人', sub: '斗地主' },
+  { count: 4, label: '4人', sub: '经典桌' },
+  { count: 5, label: '5人', sub: '围坐' },
+  { count: 6, label: '6人', sub: '大桌' }
+];
+
 let flashDeltas = {};
 let activeRoomTab = 0; // 0: 牌桌, 1: 流水, 2: 走势榜 (swipeable left/right!)
+let layoutMode = safeGet(LAYOUT_KEY) || 'table'; // 'table' (围坐) | 'list' (列表)
+let lobbySeatCount = 4;
 let ledgerFilterSeatId = '';
 let openSwipeCardId = null;
 let detailsTab = 'log';
@@ -708,7 +719,7 @@ document.addEventListener('visibilitychange', () => {
 // ============================================================
 // ROOM ACTIONS
 // ============================================================
-async function createNewRoom(nickname, avatar) {
+async function createNewRoom(nickname, avatar, maxSeats = 4) {
   if (busy) return;
   busy = true;
   renderApp();
@@ -718,9 +729,15 @@ async function createNewRoom(nickname, avatar) {
     saveProfile();
     const data = await apiJson('/api/rooms', {
       method: 'POST',
-      body: JSON.stringify({ playerId: profile.id, playerName: profile.name, avatar: profile.avatar })
+      body: JSON.stringify({
+        playerId: profile.id,
+        playerName: profile.name,
+        avatar: profile.avatar,
+        maxSeats: Math.min(8, Math.max(2, Number(maxSeats) || 4))
+      })
     });
     activeRoom = data.room;
+    activeRoomTab = 0;
     rememberRoom(activeRoom);
     setRoomCodeInUrl(activeRoom.roomCode);
     viewState = 'room';
@@ -1098,10 +1115,30 @@ function renderLobbyView(root) {
               `).join('')}
             </div>
 
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium" style="color: var(--ink-muted)">开桌人数（按人数自动围坐排位）</span>
+                <span class="font-bold" style="color: var(--brand)">${lobbySeatCount} 人桌</span>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5">
+                ${SEAT_PRESETS.map((sp) => {
+                  const active = lobbySeatCount === sp.count;
+                  return `
+                    <button type="button" data-seat-count="${sp.count}"
+                      class="btn-seat-count btn-press py-2 rounded-xl border-2 text-center transition-all"
+                      style="${active ? 'border-color: var(--brand); background: var(--brand-soft); color: var(--brand)' : 'border-color: var(--border-soft); background: var(--surface-subtle); color: var(--ink)'}">
+                      <div class="text-xs font-extrabold leading-tight">${sp.label}</div>
+                      <div class="text-[10px] mt-0.5 leading-tight" style="color: ${active ? 'var(--brand)' : 'var(--ink-muted)'}">${sp.sub}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
             <button id="btn-create-room" type="button" ${busy ? 'disabled' : ''}
               class="btn-press btn-brand w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
               ${iconSvg('QrCode', 17)}
-              <span>${busy ? '正在创建房间…' : '创建新房间（生成二维码）'}</span>
+              <span>${busy ? '正在创建房间…' : `开 ${lobbySeatCount} 人桌（生成二维码）`}</span>
             </button>
           </section>
 
@@ -1177,6 +1214,14 @@ function renderLobbyView(root) {
     document.getElementById('btn-lobby-upload-av').addEventListener('click', doUploadLobby);
     document.getElementById('btn-lobby-upload-chip').addEventListener('click', doUploadLobby);
     document.getElementById('btn-lobby-theme').addEventListener('click', cycleTheme);
+    root.querySelectorAll('.btn-seat-count').forEach((b) => {
+      b.addEventListener('click', () => {
+        profile.name = nameInp.value.trim();
+        lobbySeatCount = Number(b.dataset.seatCount) || 4;
+        playSfx('tap');
+        paint();
+      });
+    });
     root.querySelectorAll('.btn-pick-theme').forEach((b) => {
       b.addEventListener('click', () => { applyTheme(b.dataset.pickTheme); playChime('tap'); paint(); });
     });
@@ -1191,7 +1236,7 @@ function renderLobbyView(root) {
       });
     });
     document.getElementById('btn-create-room').addEventListener('click', () => {
-      createNewRoom(nameInp.value.trim() || '房主', pickedAvatar);
+      createNewRoom(nameInp.value.trim() || '房主', pickedAvatar, lobbySeatCount);
     });
     const doJoin = () => {
       const code = (document.getElementById('join-code-inp').value || '').replace(/\D/g, '');
@@ -1419,11 +1464,10 @@ function renderRoomView(root) {
       <!-- COMPACT ACTION & VOICE TOOLBAR -->
       <div class="px-3.5 pt-3 pb-1 flex items-center justify-between gap-1.5" data-no-swipe>
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          <button id="btn-add-seat" type="button"
-            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
+          <button id="btn-layout-toggle" type="button" title="切换围坐牌桌 / 列表模式"
+            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border shrink-0"
             style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
-            <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
-            <span>加人</span>
+            <span>${layoutMode === 'table' ? '🪑 围坐' : '☰ 列表'}</span>
           </button>
           <button id="btn-tools-sheet" type="button"
             class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
@@ -1436,6 +1480,12 @@ function renderRoomView(root) {
             style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 24%, transparent); color: var(--brand)">
             <span>${getVoicePack().emoji}</span>
             <span>${escapeHtml(getVoicePack().badge)}语音</span>
+          </button>
+          <button id="btn-add-seat" type="button"
+            class="btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0"
+            style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)">
+            <span style="color: var(--brand)">${iconSvg('UserPlus', 13)}</span>
+            <span>加人</span>
           </button>
         </div>
 
@@ -1471,129 +1521,134 @@ function renderRoomView(root) {
       <div id="room-swipe-viewport" class="swipe-viewport flex-1">
         <div id="room-swipe-track" class="swipe-track" style="transform: translate3d(-${activeRoomTab * 33.333333}%, 0, 0);">
 
-          <!-- ==================== PANE 0: 牌桌记分 ==================== -->
+          <!-- ==================== PANE 0: 牌桌记分 (支持 2-8 人俯视围坐 / 列表) ==================== -->
           <div class="swipe-pane px-3.5 pb-4 space-y-2.5">
-            ${showPot ? `
-              <div class="pt-1">
-                <div class="pot-banner rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--amber-soft); color: var(--amber)">${iconSvg('Coins', 17)}</span>
-                    <div>
-                      <div class="text-xs font-semibold" style="color: var(--amber)">公池锅底</div>
-                      <div class="text-base font-extrabold num leading-tight">${potBalance} 分</div>
+            ${layoutMode === 'table'
+              ? buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, potBalance, showPot })
+              : `
+                ${showPot ? `
+                  <div class="pt-1">
+                    <div class="pot-banner rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--amber-soft); color: var(--amber)">${iconSvg('Coins', 17)}</span>
+                        <div>
+                          <div class="text-xs font-semibold" style="color: var(--amber)">公池锅底</div>
+                          <div class="text-base font-extrabold num leading-tight">${potBalance} 分</div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        ${[1, 2, 5].map((a) => `
+                          <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-1.5 rounded-lg text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">全员+${a}</button>
+                        `).join('')}
+                        <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''} class="btn-press btn-brand px-2.5 py-1.5 rounded-lg text-xs font-bold">收锅底</button>
+                      </div>
                     </div>
                   </div>
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    ${[1, 2, 5].map((a) => `
-                      <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-2 py-1.5 rounded-lg text-xs font-bold border" style="background: var(--surface); border-color: var(--border-soft)">全员+${a}</button>
-                    `).join('')}
-                    <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''} class="btn-press btn-brand px-2.5 py-1.5 rounded-lg text-xs font-bold">收锅底</button>
-                  </div>
+                ` : ''}
+
+                <!-- COLUMN LABELS -->
+                <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-2.5 sm:px-3.5 pt-1.5 pb-0.5 gap-1.5 sm:gap-2 text-xs font-medium select-none" style="color: var(--ink-muted)">
+                  <div>玩家 · 右滑快操作 / 点头像</div>
+                  <div class="text-center">得分</div>
+                  <div class="text-right pr-2">操作</div>
                 </div>
-              </div>
-            ` : ''}
 
-            <!-- COLUMN LABELS -->
-            <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-2.5 sm:px-3.5 pt-1.5 pb-0.5 gap-1.5 sm:gap-2 text-xs font-medium select-none" style="color: var(--ink-muted)">
-              <div>玩家 · 右滑快操作 / 点头像</div>
-              <div class="text-center">得分</div>
-              <div class="text-right pr-2">操作</div>
-            </div>
+                <!-- PLAYER CARDS (WITH RIGHT-SWIPE QUICK ACTION TRAY) -->
+                <div class="space-y-2.5">
+                  ${seats.map((s) => {
+                    const m = metrics[s.id] || { score: 0, inCount: 0, outCount: 0, streak: 0, lastDelta: null };
+                    const isSelf = s.id === profile.id;
+                    const isRoomOwner = s.id === activeRoom.hostId;
+                    const isDealer = s.id === activeRoom.dealerId;
+                    const isLeader = leaderId === s.id;
+                    const isOnline = onlineSet.has(s.id);
+                    const col = scoreColor(m.score);
+                    const flash = flashDeltas[s.id];
+                    const titleObj = titles[s.id];
+                    const barPct = m.score === 0 ? 0 : Math.max(8, Math.round((Math.abs(m.score) / maxAbs) * 100));
+                    const isTrayOpen = !isSelf && openSwipeCardId === s.id;
 
-            <!-- PLAYER CARDS (WITH RIGHT-SWIPE QUICK ACTION TRAY) -->
-            <div class="space-y-2.5">
-              ${seats.map((s) => {
-                const m = metrics[s.id] || { score: 0, inCount: 0, outCount: 0, streak: 0, lastDelta: null };
-                const isSelf = s.id === profile.id;
-                const isRoomOwner = s.id === activeRoom.hostId;
-                const isDealer = s.id === activeRoom.dealerId;
-                const isLeader = leaderId === s.id;
-                const isOnline = onlineSet.has(s.id);
-                const col = scoreColor(m.score);
-                const flash = flashDeltas[s.id];
-                const titleObj = titles[s.id];
-                const barPct = m.score === 0 ? 0 : Math.max(8, Math.round((Math.abs(m.score) / maxAbs) * 100));
-                const isTrayOpen = !isSelf && openSwipeCardId === s.id;
+                    let cornerBadge = '';
+                    if (isSelf) {
+                      cornerBadge = `<span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-xs leading-tight font-bold shadow-xs whitespace-nowrap" style="background: var(--brand); color: var(--brand-ink)">自己</span>`;
+                    } else if (isRoomOwner) {
+                      cornerBadge = `<span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-xs leading-tight font-bold badge-host shadow-xs whitespace-nowrap">房主</span>`;
+                    }
 
-                let cornerBadge = '';
-                if (isSelf) {
-                  cornerBadge = `<span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-xs leading-tight font-bold shadow-xs whitespace-nowrap" style="background: var(--brand); color: var(--brand-ink)">自己</span>`;
-                } else if (isRoomOwner) {
-                  cornerBadge = `<span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-xs leading-tight font-bold badge-host shadow-xs whitespace-nowrap">房主</span>`;
-                }
+                    let statusTxt = s.isVirtual ? '代记位' : isOnline ? '在线' : '离线';
+                    let subHtml = `<span class="text-xs inline-flex items-center gap-1" style="color: var(--ink-muted)">${!s.isVirtual ? `<span class="w-1.5 h-1.5 rounded-full inline-block" style="background:${isOnline ? 'var(--neg-green)' : 'var(--border-soft)'}"></span>` : ''}${isSelf && isRoomOwner ? '房主 · ' : ''}${statusTxt}</span>`;
+                    if (m.streak >= 2) {
+                      subHtml = `<span class="text-xs font-semibold inline-flex items-center gap-0.5" style="color: var(--amber)">${iconSvg('Flame', 12)} ${m.streak}连收</span>`;
+                    } else if (m.lastDelta !== null) {
+                      subHtml = `<span class="text-xs num" style="color: var(--ink-muted)">上笔 <strong style="color:${scoreColor(m.lastDelta)}">${formatSigned(m.lastDelta)}</strong></span>`;
+                    }
 
-                let statusTxt = s.isVirtual ? '代记位' : isOnline ? '在线' : '离线';
-                let subHtml = `<span class="text-xs inline-flex items-center gap-1" style="color: var(--ink-muted)">${!s.isVirtual ? `<span class="w-1.5 h-1.5 rounded-full inline-block" style="background:${isOnline ? 'var(--neg-green)' : 'var(--border-soft)'}"></span>` : ''}${isSelf && isRoomOwner ? '房主 · ' : ''}${statusTxt}</span>`;
-                if (m.streak >= 2) {
-                  subHtml = `<span class="text-xs font-semibold inline-flex items-center gap-0.5" style="color: var(--amber)">${iconSvg('Flame', 12)} ${m.streak}连收</span>`;
-                } else if (m.lastDelta !== null) {
-                  subHtml = `<span class="text-xs num" style="color: var(--ink-muted)">上笔 <strong style="color:${scoreColor(m.lastDelta)}">${formatSigned(m.lastDelta)}</strong></span>`;
-                }
+                    const cardInner = `
+                      <article data-card-id="${escapeHtml(s.id)}" class="player-card card-swipe-front ${isSelf ? 'player-card-self' : ''} ${isLeader && !isSelf ? 'player-card-leader' : ''} rounded-2xl relative overflow-hidden"
+                        style="${isTrayOpen ? 'transform: translate3d(204px, 0, 0);' : ''}">
+                        <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-3 sm:px-3.5 py-3.5 gap-1.5 sm:gap-2">
+                          <button type="button" data-seat-profile="${escapeHtml(s.id)}" class="btn-seat-profile flex items-center gap-2.5 sm:gap-3 min-w-0 text-left focus:outline-none group">
+                            <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: ${!s.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 55%, var(--border-soft))' : 'var(--border-soft)'}">
+                              <div class="w-full h-full rounded-[14px] overflow-hidden">${getAvatarSvg(s.avatar)}</div>
+                              ${isLeader ? `
+                                <span title="当前领跑" class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">
+                                  ${iconSvg('Crown', 12)}
+                                </span>
+                              ` : ''}
+                              ${isDealer ? `
+                                <span title="当前庄家" class="absolute -top-2 -right-1.5 w-5 h-5 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>
+                              ` : ''}
+                              ${cornerBadge}
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                              <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="text-sm font-extrabold truncate group-hover:underline">${escapeHtml(s.name)}</span>
+                                ${renderTitlePill(titleObj)}
+                              </div>
+                              <div class="truncate">${subHtml}</div>
+                            </div>
+                          </button>
 
-                const cardInner = `
-                  <article data-card-id="${escapeHtml(s.id)}" class="player-card card-swipe-front ${isSelf ? 'player-card-self' : ''} ${isLeader && !isSelf ? 'player-card-leader' : ''} rounded-2xl relative overflow-hidden"
-                    style="${isTrayOpen ? 'transform: translate3d(204px, 0, 0);' : ''}">
-                    <div class="grid grid-cols-[1fr_72px_82px] sm:grid-cols-[1fr_84px_88px] items-center px-3 sm:px-3.5 py-3.5 gap-1.5 sm:gap-2">
-                      <button type="button" data-seat-profile="${escapeHtml(s.id)}" class="btn-seat-profile flex items-center gap-2.5 sm:gap-3 min-w-0 text-left focus:outline-none group">
-                        <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: ${!s.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 55%, var(--border-soft))' : 'var(--border-soft)'}">
-                          <div class="w-full h-full rounded-[14px] overflow-hidden">${getAvatarSvg(s.avatar)}</div>
-                          ${isLeader ? `
-                            <span title="当前领跑" class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">
-                              ${iconSvg('Crown', 12)}
-                            </span>
-                          ` : ''}
-                          ${isDealer ? `
-                            <span title="当前庄家" class="absolute -top-2 -right-1.5 w-5 h-5 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>
-                          ` : ''}
-                          ${cornerBadge}
-                        </div>
-                        <div class="min-w-0 flex-1 space-y-0.5">
-                          <div class="flex items-center gap-1.5 min-w-0">
-                            <span class="text-sm font-extrabold truncate group-hover:underline">${escapeHtml(s.name)}</span>
-                            ${renderTitlePill(titleObj)}
+                          <div class="text-center relative">
+                            <div class="text-2xl font-extrabold num tracking-tight leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+                            ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
                           </div>
-                          <div class="truncate">${subHtml}</div>
+
+                          <div class="flex justify-end">
+                            ${isSelf
+                              ? `<button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''} class="btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Layers', 13)}<span>批量</span></button>`
+                              : `<button type="button" data-give-to="${escapeHtml(s.id)}" class="btn-give btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Send', 13)}<span>给分</span></button>`
+                            }
+                          </div>
                         </div>
-                      </button>
+                        <div class="h-[3px] w-full" style="background: var(--surface-subtle)">
+                          <div class="h-full transition-all duration-300 rounded-r-full" style="width:${barPct}%; background:${col}; opacity:${m.score === 0 ? 0 : 0.78};"></div>
+                        </div>
+                      </article>
+                    `;
 
-                      <div class="text-center relative">
-                        <div class="text-2xl font-extrabold num tracking-tight leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
-                        ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
+                    if (isSelf) return cardInner;
+                    return `
+                      <div class="card-swipe-wrap" data-swipe-card-id="${escapeHtml(s.id)}">
+                        <div class="card-swipe-tray">
+                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="1"
+                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+1</button>
+                          <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="5"
+                            class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+5</button>
+                          <button type="button" data-qpoke-id="${escapeHtml(s.id)}" data-qpoke-type="tomato"
+                            class="btn-qpoke btn-press w-11 h-11 rounded-xl text-xl flex items-center justify-center border shrink-0"
+                            style="background: var(--surface); border-color: var(--border-soft)" title="砸番茄">🍅</button>
+                          <button type="button" data-qpoke-id="${escapeHtml(s.id)}" data-qpoke-type="bomb"
+                            class="btn-qpoke btn-press w-11 h-11 rounded-xl text-xl flex items-center justify-center border shrink-0"
+                            style="background: var(--surface); border-color: var(--border-soft)" title="丢炸弹">💣</button>
+                        </div>
+                        ${cardInner}
                       </div>
-
-                      <div class="flex justify-end">
-                        ${isSelf
-                          ? `<button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''} class="btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Layers', 13)}<span>批量</span></button>`
-                          : `<button type="button" data-give-to="${escapeHtml(s.id)}" class="btn-give btn-press btn-brand w-[82px] sm:w-[86px] py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1">${iconSvg('Send', 13)}<span>给分</span></button>`
-                        }
-                      </div>
-                    </div>
-                    <div class="h-[3px] w-full" style="background: var(--surface-subtle)">
-                      <div class="h-full transition-all duration-300 rounded-r-full" style="width:${barPct}%; background:${col}; opacity:${m.score === 0 ? 0 : 0.78};"></div>
-                    </div>
-                  </article>
-                `;
-
-                if (isSelf) return cardInner;
-                return `
-                  <div class="card-swipe-wrap" data-swipe-card-id="${escapeHtml(s.id)}">
-                    <div class="card-swipe-tray">
-                      <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="1"
-                        class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+1</button>
-                      <button type="button" data-qgive-id="${escapeHtml(s.id)}" data-qgive-amt="5"
-                        class="btn-qgive btn-press h-11 px-2.5 rounded-xl text-xs font-extrabold btn-brand shrink-0">给+5</button>
-                      <button type="button" data-qpoke-id="${escapeHtml(s.id)}" data-qpoke-type="tomato"
-                        class="btn-qpoke btn-press w-11 h-11 rounded-xl text-xl flex items-center justify-center border shrink-0"
-                        style="background: var(--surface); border-color: var(--border-soft)" title="砸番茄">🍅</button>
-                      <button type="button" data-qpoke-id="${escapeHtml(s.id)}" data-qpoke-type="bomb"
-                        class="btn-qpoke btn-press w-11 h-11 rounded-xl text-xl flex items-center justify-center border shrink-0"
-                        style="background: var(--surface); border-color: var(--border-soft)" title="丢炸弹">💣</button>
-                    </div>
-                    ${cardInner}
-                  </div>
-                `;
-              }).join('')}
-            </div>
+                    `;
+                  }).join('')}
+                </div>
+              `
+            }
 
             <!-- ONE-TAP TAKEOVER & VOICE TAUNT BAR -->
             <section class="pt-0.5" data-no-swipe>
@@ -1638,9 +1693,9 @@ function renderRoomView(root) {
                   ${transfers.length === 0
                     ? `<div class="py-2 text-center space-y-2.5">
                         <div class="text-xs leading-relaxed" style="color: var(--ink-muted)">
-                          ${seats.length < 4
-                            ? `当前 ${seats.length} 人在座，点下方展示房间二维码让牌友扫码秒进！`
-                            : '试试「右滑牌友卡片」秒给分/砸番茄，或点「💥 霸屏特效」全屏轰炸！'}
+                          ${seats.length < (activeRoom.maxSeats || 4)
+                            ? `当前 ${seats.length}/${activeRoom.maxSeats || 4} 人已入座，点牌桌空位或下方二维码让牌友扫码秒进！`
+                            : '牌友已全员就位！点头像连击砸番茄/丢炸弹，点「💥 霸屏特效」全屏轰炸！'}
                         </div>
                         <button id="btn-feed-qr" type="button" class="btn-press btn-soft-brand px-4 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5">
                           ${iconSvg('QrCode', 14)}
@@ -1734,6 +1789,15 @@ function renderRoomView(root) {
   document.getElementById('btn-dock-takeover').addEventListener('click', openTakeoverSheet);
   document.getElementById('btn-bar-takeover').addEventListener('click', openTakeoverSheet);
 
+  document.getElementById('btn-layout-toggle').addEventListener('click', () => {
+    layoutMode = layoutMode === 'table' ? 'list' : 'table';
+    safeSet(LAYOUT_KEY, layoutMode);
+    openSwipeCardId = null;
+    playSfx('tap');
+    showToast(layoutMode === 'table' ? '已切换：俯视围坐牌桌' : '已切换：经典列表模式');
+    renderApp();
+  });
+
   root.querySelectorAll('.btn-rtab').forEach((b) => {
     b.addEventListener('click', () => switchRoomTab(Number(b.dataset.rtab)));
   });
@@ -1782,9 +1846,18 @@ function renderRoomView(root) {
 
   const batchBtn = document.getElementById('btn-batch-give');
   if (batchBtn) batchBtn.addEventListener('click', () => openBatchGiveSheet('give'));
+  const ovtCenterBtn = document.getElementById('btn-center-ovt');
+  if (ovtCenterBtn) ovtCenterBtn.addEventListener('click', () => openBatchGiveSheet('ovt'));
 
   root.querySelectorAll('.btn-give').forEach((btn) => {
     btn.addEventListener('click', () => openSingleGiveSheet(profile.id, btn.dataset.giveTo));
+  });
+
+  root.querySelectorAll('.btn-empty-seat').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playSfx('tap');
+      openAddSeatSheet();
+    });
   });
 
   root.querySelectorAll('.btn-seat-profile').forEach((btn) => {
@@ -1846,6 +1919,223 @@ function switchRoomTab(idx) {
     playSfx('tap');
     renderApp();
   }
+}
+
+// ============================================================
+// VISUAL TOP-DOWN POKER TABLE SEATING (2 / 3 / 4 / 5 / 6 / 7-8 人围坐)
+// Always anchors "自己" at the bottom seat (南位)
+// ============================================================
+function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, potBalance, showPot }) {
+  const tableCount = Math.min(8, Math.max(2, seats.length, Number(activeRoom?.maxSeats) || 4));
+  const selfIdx = seats.findIndex((s) => s.id === profile.id);
+
+  // Build clockwise circular slot array starting from Self at index 0 (Bottom)
+  const orderedSeats =
+    selfIdx >= 0
+      ? [...seats.slice(selfIdx), ...seats.slice(0, selfIdx)]
+      : [...seats];
+  const slots = Array.from({ length: tableCount }, (_, i) => orderedSeats[i] || null);
+
+  const renderSeatNode = (seat, posLabel = '', compact = false) => {
+    if (!seat) {
+      return `
+        <button type="button" class="btn-empty-seat btn-press seat-empty-slot rounded-2xl ${compact ? 'px-2 py-3' : 'px-3 py-3.5'} w-full flex flex-col items-center justify-center gap-1 text-center">
+          <span class="w-9 h-9 rounded-xl border border-dashed flex items-center justify-center text-base font-bold" style="border-color: currentColor">+</span>
+          <span class="text-[11px] font-bold leading-tight">${posLabel || '空位'}</span>
+          <span class="text-[10px] opacity-75">点此邀人</span>
+        </button>
+      `;
+    }
+    const m = metrics[seat.id] || { score: 0, streak: 0, lastDelta: null };
+    const isDealer = seat.id === activeRoom.dealerId;
+    const isLeader = leaderId === seat.id;
+    const isOnline = onlineSet.has(seat.id);
+    const col = scoreColor(m.score);
+    const flash = flashDeltas[seat.id];
+    const titleObj = titles[seat.id];
+
+    return `
+      <div data-card-id="${escapeHtml(seat.id)}" class="seat-node ${isLeader ? 'seat-node-leader' : ''} rounded-2xl ${compact ? 'p-2' : 'p-2.5'} flex flex-col items-center text-center relative">
+        ${flash ? `<span class="delta-pop absolute -top-3 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap z-20" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
+        <button type="button" data-seat-profile="${escapeHtml(seat.id)}" class="btn-seat-profile flex flex-col items-center gap-1 w-full focus:outline-none group">
+          <div class="relative ${compact ? 'w-10 h-10' : 'w-12 h-12'} rounded-2xl border-2 shrink-0 shadow-xs"
+            style="border-color: ${!seat.isVirtual && isOnline ? 'color-mix(in srgb, var(--neg-green) 60%, var(--border-soft))' : 'var(--border-soft)'}">
+            <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(seat.avatar)}</div>
+            ${isLeader ? `<span title="当前领跑" class="absolute -top-2 -left-1.5 w-4 h-4 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 10)}</span>` : ''}
+            ${isDealer ? `<span title="当前庄家" class="absolute -top-2 -right-1.5 w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
+            ${!seat.isVirtual ? `<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2" style="border-color: var(--surface); background: ${isOnline ? 'var(--neg-green)' : 'var(--border-soft)'}"></span>` : ''}
+          </div>
+          <div class="text-xs font-extrabold truncate max-w-full leading-tight group-hover:underline">${escapeHtml(seat.name)}</div>
+          ${titleObj ? `<div class="scale-90 -my-0.5">${renderTitlePill(titleObj)}</div>` : (posLabel ? `<div class="text-[10px] leading-tight" style="color: var(--ink-muted)">${posLabel}</div>` : '')}
+        </button>
+
+        <div class="${compact ? 'text-base' : 'text-lg'} font-black num leading-none mt-1 ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+
+        <button type="button" data-give-to="${escapeHtml(seat.id)}"
+          class="btn-give btn-press btn-brand w-full mt-1.5 py-1 rounded-lg text-[11px] font-bold">
+          给分
+        </button>
+      </div>
+    `;
+  };
+
+  const renderSelfBottomBar = (selfSeat) => {
+    if (!selfSeat) return '';
+    const m = metrics[selfSeat.id] || { score: 0, streak: 0, lastDelta: null };
+    const isDealer = selfSeat.id === activeRoom.dealerId;
+    const isLeader = leaderId === selfSeat.id;
+    const col = scoreColor(m.score);
+    const flash = flashDeltas[selfSeat.id];
+    const titleObj = titles[selfSeat.id];
+    let subHtml = `<span class="text-xs" style="color: var(--ink-muted)">${isHost() ? '房主 · ' : ''}点头像改资料/换照片</span>`;
+    if (m.streak >= 2) subHtml = `<span class="text-xs font-semibold inline-flex items-center gap-0.5" style="color: var(--amber)">${iconSvg('Flame', 12)} ${m.streak}连收</span>`;
+    else if (m.lastDelta !== null) subHtml = `<span class="text-xs num" style="color: var(--ink-muted)">上笔 <strong style="color:${scoreColor(m.lastDelta)}">${formatSigned(m.lastDelta)}</strong></span>`;
+
+    return `
+      <div data-card-id="${escapeHtml(selfSeat.id)}" class="seat-node seat-node-self rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 relative">
+        <button type="button" data-seat-profile="${escapeHtml(selfSeat.id)}" class="btn-seat-profile flex items-center gap-2.5 min-w-0 flex-1 text-left focus:outline-none group">
+          <div class="relative w-12 h-12 rounded-2xl shrink-0 border-2 shadow-xs" style="border-color: var(--brand)">
+            <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(selfSeat.avatar)}</div>
+            ${isLeader ? `<span class="absolute -top-2 -left-1.5 w-5 h-5 rounded-full border flex items-center justify-center shadow-xs" style="background: var(--surface); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 11)}</span>` : ''}
+            ${isDealer ? `<span class="absolute -top-2 -right-1.5 w-5 h-5 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
+            <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded-full text-[10px] leading-tight font-bold whitespace-nowrap" style="background: var(--brand); color: var(--brand-ink)">自己</span>
+          </div>
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-extrabold truncate group-hover:underline">${escapeHtml(selfSeat.name)}</span>
+              ${renderTitlePill(titleObj)}
+            </div>
+            <div class="truncate">${subHtml}</div>
+          </div>
+        </button>
+
+        <div class="text-center relative px-1 shrink-0">
+          <div class="text-2xl font-black num leading-none ${flash ? 'score-bump' : ''}" style="color: ${col}">${formatSigned(m.score)}</div>
+          ${flash ? `<span class="delta-pop absolute -top-4 left-1/2 px-2 py-0.5 rounded-full text-xs font-extrabold num border shadow-sm pointer-events-none whitespace-nowrap" style="background: var(--surface); border-color: var(--border-soft); color:${scoreColor(flash)}">${formatSigned(flash)}</span>` : ''}
+        </div>
+
+        <button type="button" id="btn-batch-give" ${seats.length < 2 ? 'disabled' : ''}
+          class="btn-press btn-brand px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1 shrink-0">
+          ${iconSvg('Layers', 13)}
+          <span>批量</span>
+        </button>
+      </div>
+    `;
+  };
+
+  const centerFeltHtml = showPot
+    ? `
+      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[116px] space-y-1.5">
+        <div class="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+          <span>🪙</span><span>公池锅底</span>
+        </div>
+        <div class="text-xl font-black num leading-none text-white">${potBalance} 分</div>
+        <div class="flex items-center justify-center gap-1 flex-wrap pt-0.5">
+          ${[1, 2, 5].map((a) => `
+            <button type="button" data-pot-ante="${a}" class="btn-pot-ante btn-press px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20">+${a}</button>
+          `).join('')}
+        </div>
+        <button type="button" id="btn-pot-sweep" ${potBalance <= 0 ? 'disabled' : ''}
+          class="btn-press px-3 py-1 rounded-full text-[11px] font-extrabold bg-amber-400 text-slate-950 disabled:opacity-40 shadow-sm">
+          收锅底
+        </button>
+      </div>
+    `
+    : `
+      <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[112px] space-y-1.5">
+        <div class="text-xs tracking-[0.25em] opacity-40 font-bold">♠ ♥ ♣ ♦</div>
+        <div class="text-xs font-extrabold tracking-wide text-white/95">${tableCount} 人牌桌</div>
+        <div class="text-[11px] text-white/70 num">第 ${activeRoom.epoch || 1} 轮 · ${seats.length}/${tableCount} 人</div>
+        ${seats.length >= 2 ? `
+          <button type="button" id="btn-center-ovt"
+            class="btn-press mt-0.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 inline-flex items-center gap-1">
+            <span>⚔️</span><span>1v3快算</span>
+          </button>
+        ` : ''}
+      </div>
+    `;
+
+  let tableBodyHtml = '';
+  if (tableCount === 2) {
+    tableBodyHtml = `
+      <div class="flex justify-center">
+        <div class="w-[152px]">${renderSeatNode(slots[1], '对家', false)}</div>
+      </div>
+      <div class="px-4">${centerFeltHtml}</div>
+    `;
+  } else if (tableCount === 3) {
+    tableBodyHtml = `
+      <div class="grid grid-cols-2 gap-3 px-2">
+        ${renderSeatNode(slots[1], '上家', false)}
+        ${renderSeatNode(slots[2], '下家', false)}
+      </div>
+      <div class="px-3">${centerFeltHtml}</div>
+    `;
+  } else if (tableCount === 4) {
+    tableBodyHtml = `
+      <div class="flex justify-center">
+        <div class="w-[132px]">${renderSeatNode(slots[2], '对家', true)}</div>
+      </div>
+      <div class="grid grid-cols-[98px_1fr_98px] sm:grid-cols-[110px_1fr_110px] items-center gap-2">
+        ${renderSeatNode(slots[1], '上家', true)}
+        ${centerFeltHtml}
+        ${renderSeatNode(slots[3], '下家', true)}
+      </div>
+    `;
+  } else if (tableCount === 5) {
+    tableBodyHtml = `
+      <div class="grid grid-cols-2 gap-2.5 px-5">
+        ${renderSeatNode(slots[2], '左上', true)}
+        ${renderSeatNode(slots[3], '右上', true)}
+      </div>
+      <div class="grid grid-cols-[94px_1fr_94px] sm:grid-cols-[106px_1fr_106px] items-center gap-2">
+        ${renderSeatNode(slots[1], '左位', true)}
+        ${centerFeltHtml}
+        ${renderSeatNode(slots[4], '右位', true)}
+      </div>
+    `;
+  } else if (tableCount === 6) {
+    tableBodyHtml = `
+      <div class="grid grid-cols-3 gap-1.5">
+        ${renderSeatNode(slots[2], '左上', true)}
+        ${renderSeatNode(slots[3], '对家', true)}
+        ${renderSeatNode(slots[4], '右上', true)}
+      </div>
+      <div class="grid grid-cols-[92px_1fr_92px] sm:grid-cols-[104px_1fr_104px] items-center gap-2">
+        ${renderSeatNode(slots[1], '左位', true)}
+        ${centerFeltHtml}
+        ${renderSeatNode(slots[5], '右位', true)}
+      </div>
+    `;
+  } else {
+    tableBodyHtml = `
+      <div class="grid grid-cols-3 gap-1.5">
+        ${renderSeatNode(slots[2], '3号位', true)}
+        ${renderSeatNode(slots[3], '4号位', true)}
+        ${renderSeatNode(slots[4], '5号位', true)}
+      </div>
+      <div class="grid grid-cols-[92px_1fr_92px] sm:grid-cols-[104px_1fr_104px] items-center gap-2">
+        <div class="space-y-1.5">
+          ${renderSeatNode(slots[1], '2号位', true)}
+          ${slots[6] !== undefined ? renderSeatNode(slots[6], '7号位', true) : ''}
+        </div>
+        ${centerFeltHtml}
+        <div class="space-y-1.5">
+          ${renderSeatNode(slots[5], '6号位', true)}
+          ${tableCount >= 8 ? renderSeatNode(slots[7], '8号位', true) : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="poker-table-stage space-y-2.5 mt-1">
+      ${tableBodyHtml}
+      <div class="pt-0.5">
+        ${renderSelfBottomBar(slots[0])}
+      </div>
+    </div>
+  `;
 }
 
 function buildInlineLedgerHtml() {
@@ -3358,7 +3648,7 @@ function openRoomSettingsSheet() {
           </div>
         </div>
 
-        <div class="p-3.5 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+        <div class="p-3.5 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
           <div class="flex items-center justify-between">
             <span class="font-bold">房间号</span>
             <span class="font-extrabold text-sm num" style="color: var(--brand)">${escapeHtml(formatCodeSpaced(activeRoom.roomCode))}</span>
@@ -3369,6 +3659,25 @@ function openRoomSettingsSheet() {
               style="background: var(--surface); border-color: var(--border-soft); color: var(--ink)" />
             ${host ? `<button type="button" id="btn-save-rname" class="btn-press btn-brand px-3.5 py-2 rounded-xl font-bold">改名</button>` : ''}
           </div>
+          ${host ? `
+            <div class="pt-2 border-t space-y-1.5" style="border-color: var(--border-soft)">
+              <div class="flex items-center justify-between">
+                <span class="font-bold">牌桌座位数（围坐排位）</span>
+                <span class="num" style="color: var(--ink-muted)">当前 ${getSeats().length}/${activeRoom.maxSeats || 4} 人</span>
+              </div>
+              <div class="grid grid-cols-7 gap-1">
+                ${[2, 3, 4, 5, 6, 7, 8].map((n) => {
+                  const curMax = activeRoom.maxSeats || 4;
+                  const tooSmall = n < getSeats().length;
+                  return `
+                    <button type="button" data-set-maxseats="${n}" ${tooSmall ? 'disabled' : ''}
+                      class="btn-set-maxseats btn-press py-1.5 rounded-lg font-extrabold border disabled:opacity-35"
+                      style="${curMax === n ? 'background: var(--brand); color: var(--brand-ink); border-color: transparent' : 'background: var(--surface); border-color: var(--border-soft); color: var(--ink)'}">${n}</button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
         </div>
 
         <div class="p-3.5 rounded-2xl border space-y-3" style="background: var(--surface-subtle); border-color: var(--border-soft)">
@@ -3403,6 +3712,17 @@ function openRoomSettingsSheet() {
   });
 
   if (host) {
+    document.querySelectorAll('.btn-set-maxseats').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const nextMax = Number(b.dataset.setMaxseats);
+        if (await patchRoomSettings({ maxSeats: nextMax })) {
+          activeRoom.maxSeats = nextMax;
+          playSfx('tap');
+          showToast(`已调整为 ${nextMax} 人围坐桌`);
+          openRoomSettingsSheet();
+        }
+      });
+    });
     document.getElementById('btn-save-rname').addEventListener('click', async () => {
       const nv = document.getElementById('set-room-name').value.trim();
       if (nv && (await patchRoomSettings({ name: nv }))) showToast('房间名已更新');

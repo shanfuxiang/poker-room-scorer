@@ -561,3 +561,58 @@ input[type="number"] { -moz-appearance: textfield; }
 .card-swipe-front.dragging {
   transition: none !important;
 }
+
+/* ============================================================
+   TOP-DOWN POKER TABLE FELT & MULTI-SEAT LAYOUT
+   ============================================================ */
+.poker-table-stage {
+  position: relative;
+  border-radius: 26px;
+  padding: 12px 8px;
+  background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--brand) 12%, var(--surface)) 0%, var(--surface-subtle) 100%);
+  border: 1px solid var(--border-soft);
+}
+
+.poker-table-felt {
+  position: relative;
+  border-radius: 999px;
+  padding: 14px 12px;
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--brand) 82%, #1e293b 18%) 0%, var(--brand-2) 100%);
+  color: #ffffff;
+  border: 3px solid color-mix(in srgb, var(--amber) 55%, rgba(255, 255, 255, 0.25));
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 255, 255, 0.1),
+    inset 0 12px 24px rgba(0, 0, 0, 0.22),
+    0 12px 26px -12px rgba(15, 23, 42, 0.35);
+}
+
+[data-theme="dark"] .poker-table-felt {
+  background: radial-gradient(ellipse at 50% 35%, #1c2838 0%, #0f1623 100%);
+  border-color: rgba(212, 166, 74, 0.52);
+  color: #f8fafc;
+}
+
+.seat-node {
+  background: var(--surface);
+  border: 1.5px solid var(--border-soft);
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.18);
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 180ms ease, box-shadow 180ms ease;
+}
+.seat-node-leader {
+  border-color: var(--gold-ring);
+  box-shadow: 0 8px 20px -8px rgba(217, 119, 6, 0.28);
+}
+.seat-node-self {
+  border-color: color-mix(in srgb, var(--brand) 52%, var(--border-soft));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 8%, var(--surface)) 0%, var(--surface) 60%);
+}
+.seat-empty-slot {
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--brand) 36%, var(--border-soft));
+  color: var(--ink-muted);
+}
+.seat-empty-slot:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
