@@ -1,5 +1,5 @@
 import './style.css';
-import { AVATARS, getAvatarSvg, pickAvatarForIndex } from './avatars.js';
+import { AVATARS, getAvatarSvg, isCustomAvatar, pickAvatarForIndex, compressAndUploadAvatarFile } from './avatars.js';
 import { iconSvg } from './icons.js';
 import { computePlayerTitles, detectVoiceEasterEgg } from './titles.js';
 import { generateScorecardPoster } from './poster.js';
@@ -34,6 +34,7 @@ import {
 // CONSTANTS, THEMES & LOCAL IDENTITY
 // ============================================================
 const PROFILE_KEY = 'poker_cn_profile_v1';
+const PROFILE_COOKIE = 'poker_cn_prof';
 const RECENT_KEY = 'poker_cn_recent_rooms_v1';
 const THEME_KEY = 'poker_cn_theme_v1';
 const POT_ID = '__POT__';
@@ -60,6 +61,20 @@ const CHART_VARS = [
 function safeGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
 
+function readCookie(name) {
+  try {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch (_) { return null; }
+}
+
+function writeCookie(name, val, days = 365) {
+  try {
+    const exp = new Date(Date.now() + days * 86400000).toUTCString();
+    document.cookie = `${name}=${encodeURIComponent(val)}; expires=${exp}; path=/; SameSite=Lax`;
+  } catch (_) {}
+}
+
 let currentTheme = safeGet(THEME_KEY) || 'indigo';
 function applyTheme(id) {
   currentTheme = THEMES.some((t) => t.id === id) ? id : 'indigo';
@@ -72,12 +87,18 @@ applyTheme(currentTheme);
 document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
 document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
 
+// 3-Layer Profile Persistence: localStorage + 365-day Cookie + Server /api/profiles
 function loadProfile() {
-  const raw = safeGet(PROFILE_KEY);
-  if (raw) {
+  const sources = [safeGet(PROFILE_KEY), readCookie(PROFILE_COOKIE)];
+  for (const raw of sources) {
+    if (!raw) continue;
     try {
       const p = JSON.parse(raw);
-      if (p && p.id) return p;
+      if (p && p.id) {
+        safeSet(PROFILE_KEY, JSON.stringify(p));
+        writeCookie(PROFILE_COOKIE, JSON.stringify(p), 365);
+        return p;
+      }
     } catch (_) {}
   }
   const fresh = {
@@ -85,11 +106,63 @@ function loadProfile() {
     name: '',
     avatar: pickAvatarForIndex(Math.floor(Math.random() * AVATARS.length))
   };
-  safeSet(PROFILE_KEY, JSON.stringify(fresh));
+  const serialized = JSON.stringify(fresh);
+  safeSet(PROFILE_KEY, serialized);
+  writeCookie(PROFILE_COOKIE, serialized, 365);
   return fresh;
 }
 
-function saveProfile() { safeSet(PROFILE_KEY, JSON.stringify(profile)); }
+function saveProfile(syncRemote = true) {
+  const serialized = JSON.stringify({ id: profile.id, name: profile.name || '', avatar: profile.avatar || 'bunny' });
+  safeSet(PROFILE_KEY, serialized);
+  writeCookie(PROFILE_COOKIE, serialized, 365);
+  if (syncRemote && profile.id) {
+    fetch(`/api/profiles/${encodeURIComponent(profile.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: profile.name || '', avatar: profile.avatar || 'bunny' })
+    }).catch(() => {});
+  }
+}
+
+async function syncProfileFromServer() {
+  if (!profile.id) return;
+  try {
+    const data = await apiJson(`/api/profiles/${encodeURIComponent(profile.id)}`);
+    const srv = data?.profile;
+    if (srv) {
+      let changed = false;
+      if (!profile.name && srv.name) { profile.name = srv.name; changed = true; }
+      if (!isCustomAvatar(profile.avatar) && isCustomAvatar(srv.avatar)) { profile.avatar = srv.avatar; changed = true; }
+      if (changed) saveProfile(false);
+    } else if (profile.name || isCustomAvatar(profile.avatar)) {
+      saveProfile(true);
+    }
+  } catch (_) {}
+}
+
+function triggerAvatarFilePicker(onUploaded) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', async () => {
+    const file = inp.files?.[0];
+    inp.remove();
+    if (!file) return;
+    showToast('正在裁剪上传头像…');
+    try {
+      const url = await compressAndUploadAvatarFile(file);
+      playSfx('coin');
+      showToast('自定义头像上传成功！');
+      onUploaded(url);
+    } catch (err) {
+      showToast(err.message || '头像上传失败');
+    }
+  });
+  inp.click();
+}
 
 function loadRecentRooms() {
   const raw = safeGet(RECENT_KEY);
@@ -997,11 +1070,13 @@ function renderLobbyView(root) {
         <main class="flex-1 px-4 -mt-4 pb-5 space-y-3.5 relative z-10">
           <section class="kpi-bridge rounded-2xl p-4 space-y-3.5">
             <div class="flex items-center gap-3">
-              <div class="w-13 h-13 rounded-2xl overflow-hidden border-2 shadow-sm shrink-0" style="border-color: var(--brand)">
+              <button id="btn-lobby-upload-av" type="button" title="点我从相册上传头像"
+                class="btn-press relative w-14 h-14 rounded-2xl overflow-hidden border-2 shadow-sm shrink-0 group" style="border-color: var(--brand)">
                 ${getAvatarSvg(pickedAvatar)}
-              </div>
+                <span class="absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-bold text-white text-center" style="background: rgba(15,23,42,0.62)">换图</span>
+              </button>
               <div class="flex-1 min-w-0">
-                <label class="text-xs font-medium block mb-1" style="color: var(--ink-muted)">我的牌桌昵称</label>
+                <label class="text-xs font-medium block mb-1" style="color: var(--ink-muted)">我的牌桌昵称（下次打开自动记住）</label>
                 <input id="lobby-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="输入昵称（如：祥、林66）"
                   class="w-full px-3.5 py-2 rounded-xl text-sm font-bold border focus:outline-none"
                   style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
@@ -1009,6 +1084,12 @@ function renderLobbyView(root) {
             </div>
 
             <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+              <button type="button" id="btn-lobby-upload-chip"
+                class="btn-press px-2.5 h-11 rounded-2xl border-2 border-dashed shrink-0 flex items-center gap-1 text-xs font-bold"
+                style="border-color: var(--brand); background: var(--brand-soft); color: var(--brand)">
+                <span>📷</span>
+                <span>相册</span>
+              </button>
               ${AVATARS.map((av) => `
                 <button type="button" data-lav="${av.id}" class="btn-lav btn-press p-1 rounded-2xl border-2 shrink-0 transition-transform ${pickedAvatar === av.id ? 'scale-105' : 'opacity-80 hover:opacity-100'}"
                   style="${pickedAvatar === av.id ? 'border-color: var(--brand); background: var(--brand-soft)' : 'border-color: transparent; background: var(--surface-subtle)'}">
@@ -1080,6 +1161,21 @@ function renderLobbyView(root) {
     `;
 
     const nameInp = document.getElementById('lobby-name-inp');
+    nameInp.addEventListener('change', () => {
+      profile.name = nameInp.value.trim();
+      saveProfile();
+    });
+    const doUploadLobby = () => {
+      profile.name = nameInp.value.trim();
+      triggerAvatarFilePicker((url) => {
+        pickedAvatar = url;
+        profile.avatar = url;
+        saveProfile();
+        paint();
+      });
+    };
+    document.getElementById('btn-lobby-upload-av').addEventListener('click', doUploadLobby);
+    document.getElementById('btn-lobby-upload-chip').addEventListener('click', doUploadLobby);
     document.getElementById('btn-lobby-theme').addEventListener('click', cycleTheme);
     root.querySelectorAll('.btn-pick-theme').forEach((b) => {
       b.addEventListener('click', () => { applyTheme(b.dataset.pickTheme); playChime('tap'); paint(); });
@@ -1131,7 +1227,7 @@ function renderInviteJoinView(root) {
             <span>${seatsNow.length} 人在座</span>
           </div>
           <h1 class="text-xl font-extrabold tracking-tight pt-1">${escapeHtml(activeRoom.name)}</h1>
-          <p class="text-xs opacity-85">填好昵称选个头像，马上同桌同步记分</p>
+          <p class="text-xs opacity-85">填好昵称选个头像，下次打开自动记住你的资料</p>
         </header>
 
         <main class="flex-1 px-4 -mt-5 pb-6 flex flex-col justify-start relative z-10">
@@ -1142,15 +1238,25 @@ function renderInviteJoinView(root) {
               `).join('')}
             </div>
 
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium block" style="color: var(--ink-muted)">输入你的昵称</label>
-              <input id="invite-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="如：玩家${seatsNow.length + 1}"
-                class="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
-                style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+            <div class="flex items-center gap-3">
+              <button id="btn-invite-upload-av" type="button" title="从相册上传头像"
+                class="btn-press relative w-14 h-14 rounded-2xl overflow-hidden border-2 shrink-0 shadow-xs" style="border-color: var(--brand)">
+                ${getAvatarSvg(pickedAvatar)}
+                <span class="absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-bold text-white text-center" style="background: rgba(15,23,42,0.62)">相册</span>
+              </button>
+              <div class="flex-1 min-w-0 space-y-1">
+                <label class="text-xs font-medium block" style="color: var(--ink-muted)">输入你的昵称</label>
+                <input id="invite-name-inp" type="text" maxlength="16" value="${escapeHtml(profile.name)}" placeholder="如：玩家${seatsNow.length + 1}"
+                  class="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
+                  style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+              </div>
             </div>
 
-            <div class="space-y-1.5">
-              <span class="text-xs font-medium block" style="color: var(--ink-muted)">选择头像</span>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium" style="color: var(--ink-muted)">选择头像</span>
+                <button type="button" id="btn-invite-upload-btn" class="btn-press btn-soft-brand px-2.5 py-1 rounded-lg text-xs font-bold">📷 从相册选照片</button>
+              </div>
               <div class="grid grid-cols-4 gap-2">
                 ${AVATARS.map((av) => `
                   <button type="button" data-iav="${av.id}" class="btn-iav btn-press p-1.5 rounded-2xl border-2 flex flex-col items-center gap-1"
@@ -1175,8 +1281,26 @@ function renderInviteJoinView(root) {
     `;
 
     const nameInp = document.getElementById('invite-name-inp');
+    const doUploadInvite = () => {
+      profile.name = nameInp.value.trim();
+      triggerAvatarFilePicker((url) => {
+        pickedAvatar = url;
+        profile.avatar = url;
+        saveProfile();
+        paint();
+      });
+    };
+    document.getElementById('btn-invite-upload-av').addEventListener('click', doUploadInvite);
+    document.getElementById('btn-invite-upload-btn').addEventListener('click', doUploadInvite);
     root.querySelectorAll('.btn-iav').forEach((b) => {
-      b.addEventListener('click', () => { profile.name = nameInp.value.trim(); pickedAvatar = b.dataset.iav; playChime('tap'); paint(); });
+      b.addEventListener('click', () => {
+        profile.name = nameInp.value.trim();
+        pickedAvatar = b.dataset.iav;
+        profile.avatar = pickedAvatar;
+        saveProfile();
+        playChime('tap');
+        paint();
+      });
     });
     const submitJoin = () => confirmJoinRoom(activeRoom.roomCode, nameInp.value.trim(), pickedAvatar);
     document.getElementById('btn-confirm-join').addEventListener('click', submitJoin);
@@ -3057,14 +3181,24 @@ function openSeatProfileSheet(seatId) {
           </div>
 
           ${canEdit ? `
-            <label class="block space-y-1.5">
-              <span class="text-xs font-medium" style="color: var(--ink-muted)">修改昵称</span>
-              <input id="edit-seat-name" type="text" maxlength="16" value="${escapeHtml(s.name)}"
-                class="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
-                style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
-            </label>
-            <div class="space-y-1.5">
-              <span class="text-xs font-medium" style="color: var(--ink-muted)">更换头像</span>
+            <div class="flex items-center gap-3">
+              <button id="btn-seat-upload-av" type="button" title="从相册上传头像"
+                class="btn-press relative w-14 h-14 rounded-2xl overflow-hidden border-2 shrink-0 shadow-xs" style="border-color: var(--brand)">
+                ${getAvatarSvg(chosenAvatar)}
+                <span class="absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-bold text-white text-center" style="background: rgba(15,23,42,0.62)">相册</span>
+              </button>
+              <label class="flex-1 min-w-0 block space-y-1">
+                <span class="text-xs font-medium" style="color: var(--ink-muted)">修改昵称（永久记住）</span>
+                <input id="edit-seat-name" type="text" maxlength="16" value="${escapeHtml(s.name)}"
+                  class="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border focus:outline-none"
+                  style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink)" />
+              </label>
+            </div>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium" style="color: var(--ink-muted)">更换头像</span>
+                <button type="button" id="btn-seat-upload-btn" class="btn-press btn-soft-brand px-2.5 py-1 rounded-lg text-xs font-bold">📷 从相册选照片</button>
+              </div>
               <div class="grid grid-cols-4 gap-2">
                 ${AVATARS.map((av) => `
                   <button type="button" data-pick-av="${av.id}" class="btn-pick-av btn-press p-1.5 rounded-2xl border-2 flex flex-col items-center gap-1"
@@ -3113,6 +3247,16 @@ function openSeatProfileSheet(seatId) {
     });
 
     if (!canEdit) return;
+    const doUploadSeat = () => {
+      const nv = document.getElementById('edit-seat-name')?.value?.trim();
+      if (nv) s.name = nv;
+      triggerAvatarFilePicker((url) => {
+        chosenAvatar = url;
+        renderBody();
+      });
+    };
+    document.getElementById('btn-seat-upload-av').addEventListener('click', doUploadSeat);
+    document.getElementById('btn-seat-upload-btn').addEventListener('click', doUploadSeat);
     document.querySelectorAll('.btn-pick-av').forEach((b) => {
       b.addEventListener('click', () => {
         const nv = document.getElementById('edit-seat-name').value.trim();
@@ -3323,7 +3467,12 @@ function exportCSV() {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 
 async function bootstrap() {
-  try { serverInfo = await apiJson('/api/server-info'); } catch (_) {}
+  try {
+    await Promise.all([
+      apiJson('/api/server-info').then((info) => { serverInfo = info; }).catch(() => {}),
+      syncProfileFromServer()
+    ]);
+  } catch (_) {}
   if (activeRoomCode) await openRoomByCode(activeRoomCode);
   else renderApp();
 }

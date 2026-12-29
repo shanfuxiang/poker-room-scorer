@@ -41,10 +41,68 @@ export const AVATARS = [
   }
 ];
 
+export function isCustomAvatar(id) {
+  return typeof id === 'string' && (id.startsWith('/api/avatars/') || id.startsWith('data:image/'));
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export function getAvatarSvg(id) {
+  if (isCustomAvatar(id)) {
+    return `<img src="${escapeAttr(id)}" alt="头像" class="w-full h-full object-cover block" />`;
+  }
   return (AVATARS.find((a) => a.id === id) || AVATARS[0]).svg;
 }
 
 export function pickAvatarForIndex(idx) {
   return AVATARS[Math.abs(idx) % AVATARS.length].id;
+}
+
+/**
+ * Reads a user-selected image File, center-crops it to a crisp 200x200 JPEG,
+ * and uploads it to /api/avatars on the server, returning its permanent URL.
+ */
+export async function compressAndUploadAvatarFile(file) {
+  if (!file || !file.type?.startsWith('image/')) {
+    throw new Error('请选择图片文件');
+  }
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('图片解析失败'));
+    el.src = dataUrl;
+  });
+
+  const size = 200;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const minSide = Math.min(img.width, img.height);
+  const sx = Math.floor((img.width - minSide) / 2);
+  const sy = Math.floor((img.height - minSide) / 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+  const cropped = canvas.toDataURL('image/jpeg', 0.84);
+  const res = await fetch('/api/avatars', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: cropped })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.url) {
+    throw new Error(json.error || '上传头像失败');
+  }
+  return json.url;
 }

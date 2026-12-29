@@ -12,16 +12,20 @@ const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
 const dataDir = path.join(__dirname, 'data');
 const dataFile = path.join(dataDir, 'rooms.json');
+const profilesFile = path.join(dataDir, 'profiles.json');
+const avatarsDir = path.join(dataDir, 'avatars');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const POT_ID = '__POT__';
 
 // ============================================================
-// PERSISTENT ROOM STORE (data/rooms.json)
+// PERSISTENT ROOM & PROFILE STORES (data/rooms.json, data/profiles.json)
 // ============================================================
 const rooms = new Map();
+const profiles = new Map();
 let saveTimer = null;
+let profileSaveTimer = null;
 
 function loadRoomsFromDisk() {
   try {
@@ -38,6 +42,21 @@ function loadRoomsFromDisk() {
     }
   } catch (err) {
     console.warn('Failed to load rooms.json, starting fresh:', err.message);
+  }
+}
+
+function loadProfilesFromDisk() {
+  try {
+    if (!fs.existsSync(profilesFile)) return;
+    const raw = fs.readFileSync(profilesFile, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [id, p] of Object.entries(parsed)) {
+        if (id && p && typeof p === 'object') profiles.set(id, p);
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load profiles.json, starting fresh:', err.message);
   }
 }
 
@@ -59,7 +78,42 @@ function scheduleSave() {
   }, 250);
 }
 
+function scheduleSaveProfiles() {
+  if (profileSaveTimer) return;
+  profileSaveTimer = setTimeout(() => {
+    profileSaveTimer = null;
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      const obj = {};
+      const entries = Array.from(profiles.entries())
+        .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
+        .slice(0, 2000);
+      for (const [id, p] of entries) obj[id] = p;
+      const tmp = profilesFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+      fs.renameSync(tmp, profilesFile);
+    } catch (err) {
+      console.error('Failed to persist profiles.json:', err.message);
+    }
+  }, 250);
+}
+
+function upsertProfile(id, name, avatar) {
+  if (!id) return null;
+  const prev = profiles.get(id) || { id, name: '', avatar: 'bunny' };
+  const next = {
+    id,
+    name: name !== undefined ? cleanStr(name, 16, prev.name) : prev.name,
+    avatar: avatar !== undefined ? cleanStr(avatar, 80, prev.avatar) : prev.avatar,
+    updatedAt: Date.now()
+  };
+  profiles.set(id, next);
+  scheduleSaveProfiles();
+  return next;
+}
+
 loadRoomsFromDisk();
+loadProfilesFromDisk();
 
 // ============================================================
 // HELPERS
@@ -166,10 +220,10 @@ function broadcastToRoom(roomCode, payload) {
 // ============================================================
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '300kb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, roomsCount: rooms.size });
+  res.json({ ok: true, roomsCount: rooms.size, profilesCount: profiles.size });
 });
 
 app.get('/api/server-info', (_req, res) => {
@@ -179,6 +233,55 @@ app.get('/api/server-info', (_req, res) => {
     lanIp,
     lanOrigin: lanIp ? `http://${lanIp}:${PORT}` : null
   });
+});
+
+// Upload custom avatar (cropped JPEG/PNG/WebP dataUrl -> saved to data/avatars/)
+app.post('/api/avatars', (req, res) => {
+  const dataUrl = String(req.body?.dataUrl || '').trim();
+  const m = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return res.status(400).json({ error: '图片格式不支持，请上传 JPG/PNG/WebP 图片' });
+
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 100 || buf.length > 200 * 1024) {
+    return res.status(400).json({ error: '头像文件过大，请重试（上限 200KB）' });
+  }
+
+  try {
+    fs.mkdirSync(avatarsDir, { recursive: true });
+    const file = `av_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    fs.writeFileSync(path.join(avatarsDir, file), buf);
+    res.status(201).json({ url: `/api/avatars/${file}` });
+  } catch (err) {
+    console.error('Avatar save error:', err.message);
+    res.status(500).json({ error: '头像保存失败' });
+  }
+});
+
+app.get('/api/avatars/:file', (req, res) => {
+  const file = String(req.params.file || '');
+  if (!/^av_[a-z0-9_]+\.(jpg|jpeg|png|webp)$/i.test(file)) {
+    return res.status(400).end();
+  }
+  const full = path.join(avatarsDir, file);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.sendFile(full);
+});
+
+// Persistent personal profile (nickname + custom avatar) keyed by playerId
+app.get('/api/profiles/:playerId', (req, res) => {
+  const id = cleanStr(req.params.playerId, 64);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const p = profiles.get(id) || null;
+  res.json({ profile: p });
+});
+
+app.put('/api/profiles/:playerId', (req, res) => {
+  const id = cleanStr(req.params.playerId, 64);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const saved = upsertProfile(id, req.body?.name, req.body?.avatar);
+  res.json({ profile: saved });
 });
 
 app.get('/api/qr', async (req, res) => {
@@ -205,7 +308,8 @@ app.post('/api/rooms', (req, res) => {
   if (!playerId) return res.status(400).json({ error: '缺少玩家标识' });
 
   const name = cleanStr(req.body?.playerName, 16, '房主');
-  const avatar = cleanStr(req.body?.avatar, 24, 'bunny');
+  const avatar = cleanStr(req.body?.avatar, 80, 'bunny');
+  upsertProfile(playerId, name, avatar);
   const roomCode = genRoomCode();
   const now = Date.now();
 
@@ -246,11 +350,14 @@ app.post('/api/rooms/:code/join', (req, res) => {
     if (room.seats.length >= 8) return res.status(400).json({ error: '房间人数已满（最多 8 人）' });
     const defaultAvatars = ['bunny', 'boss', 'shiba', 'cat', 'panda', 'fox', 'spade', 'heart'];
     const idx = room.seats.length;
+    const pName = cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`);
+    const pAvatar = cleanStr(req.body?.avatar, 80, defaultAvatars[idx % defaultAvatars.length]);
+    upsertProfile(playerId, pName, pAvatar);
     room.seats.push({
       id: playerId,
       isVirtual: false,
-      name: cleanStr(req.body?.playerName, 16, `玩家${idx + 1}`),
-      avatar: cleanStr(req.body?.avatar, 24, defaultAvatars[idx % defaultAvatars.length]),
+      name: pName,
+      avatar: pAvatar,
       joinedAt: Date.now()
     });
     room.updatedAt = Date.now();
@@ -275,7 +382,7 @@ app.post('/api/rooms/:code/seats', (req, res) => {
     id: seatId,
     isVirtual: true,
     name: cleanStr(req.body?.name, 16, `玩家${room.seats.length + 1}`),
-    avatar: cleanStr(req.body?.avatar, 24, 'shiba'),
+    avatar: cleanStr(req.body?.avatar, 80, 'shiba'),
     joinedAt: Date.now()
   });
   room.updatedAt = Date.now();
@@ -302,8 +409,11 @@ app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
     if (nm) seat.name = nm;
   }
   if (req.body?.avatar !== undefined) {
-    const av = cleanStr(req.body.avatar, 24);
+    const av = cleanStr(req.body.avatar, 80);
     if (av) seat.avatar = av;
+  }
+  if (actorId === seat.id) {
+    upsertProfile(seat.id, seat.name, seat.avatar);
   }
   room.updatedAt = Date.now();
   scheduleSave();
