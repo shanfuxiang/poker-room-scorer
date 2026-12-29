@@ -2481,6 +2481,7 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
             <div class="w-full h-full rounded-[13px] overflow-hidden">${getAvatarSvg(seat.avatar)}</div>
             ${isLeader ? `<span title="当前领跑" class="absolute -top-2 -left-1.5 w-[18px] h-[18px] rounded-full border flex items-center justify-center shadow-xs" style="background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: var(--gold-ring); color: var(--amber)">${iconSvg('Crown', 10)}</span>` : ''}
             ${isDealer ? `<span title="当前庄家" class="absolute -top-2 -right-1.5 w-[18px] h-[18px] rounded-full text-[10px] font-extrabold flex items-center justify-center shadow-xs badge-host">庄</span>` : ''}
+            ${m.streak >= 2 ? `<span title="${m.streak}连收火热中" class="absolute -bottom-1.5 -left-1.5 px-1 py-[1px] rounded-full text-[9px] font-black leading-none text-white shadow-xs" style="background: linear-gradient(135deg, #f97316, #ef4444)">🔥${m.streak}</span>` : ''}
             ${!seat.isVirtual ? `<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2" style="border-color: var(--surface); background: ${isOnline ? 'var(--neg-green)' : 'var(--border-soft)'}"></span>` : ''}
           </div>
           <div class="text-xs font-extrabold truncate max-w-full leading-tight group-hover:underline">${escapeHtml(seat.name)}</div>
@@ -2563,7 +2564,7 @@ function buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, 
       <div class="poker-table-felt flex flex-col items-center justify-center text-center min-h-[118px] space-y-1.5">
         <div class="text-[11px] tracking-[0.28em] text-amber-200/75 font-bold">♠ ♥ ♣ ♦</div>
         <div class="text-[13px] font-extrabold tracking-wide text-white drop-shadow-xs">${tableCount} 人牌桌</div>
-        <div class="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-white/85 border border-white/10 num">第 ${activeRoom.epoch || 1} 轮 · ${seats.length}/${tableCount}</div>
+        <div class="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-white/85 border border-white/10 num">第 ${activeRoom.epoch || 1} 轮 · ${getTransfers().length > 0 ? `${getTransfers().length} 笔` : `${seats.length}/${tableCount}人`}</div>
         ${seats.length >= 2 ? `
           <button type="button" id="btn-center-ovt"
             class="btn-press mt-0.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/16 hover:bg-white/25 text-white border border-white/30 inline-flex items-center gap-1 shadow-xs">
@@ -3381,10 +3382,30 @@ function openPosterPreviewSheet() {
   const series = computeSeries();
   const transfers = getTransfers();
   const titles = computePlayerTitles(seats, metrics, transfers, series);
+  const history = Array.isArray(activeRoom?.epochHistory) ? activeRoom.epochHistory : [];
+  const hasFullNight = history.length > 0;
+  let posterScope = 'round'; // 'round' | 'full_night'
   let posterTheme = currentTheme;
   let currentDataUrl = '';
 
+  const buildFullNightData = () => {
+    const totalMap = new Map();
+    seats.forEach((s) => totalMap.set(s.id, { seat: s, score: round2(metrics[s.id]?.score || 0) }));
+    history.forEach((ep) => {
+      (ep.standings || []).forEach((st) => {
+        const cur = totalMap.get(st.id) || { seat: { id: st.id, name: st.name, avatar: st.avatar }, score: 0 };
+        cur.score = round2(cur.score + (Number(st.score) || 0));
+        totalMap.set(st.id, cur);
+      });
+    });
+    const fullSeats = [...totalMap.values()].map((x) => x.seat);
+    const fullMetrics = {};
+    totalMap.forEach((v, id) => { fullMetrics[id] = { score: v.score, inCount: 0, outCount: 0 }; });
+    return { fullSeats, fullMetrics };
+  };
+
   const buildWeChatScoreText = () => {
+    if (posterScope === 'full_night' && hasFullNight) return generateFullNightReport();
     const sorted = [...seats].sort((a, b) => (metrics[b.id]?.score || 0) - (metrics[a.id]?.score || 0));
     const medals = ['🥇', '🥈', '🥉'];
     const lines = [
@@ -3406,6 +3427,14 @@ function openPosterPreviewSheet() {
       '牌局战绩海报（含玩家头像）',
       `
         <div class="space-y-3 text-center">
+          ${hasFullNight ? `
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl border text-xs" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+              <button type="button" data-pscope="round" class="btn-pscope py-1.5 rounded-xl font-bold"
+                style="${posterScope === 'round' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">本轮战报（第 ${activeRoom.epoch || 1} 轮）</button>
+              <button type="button" data-pscope="full_night" class="btn-pscope py-1.5 rounded-xl font-bold"
+                style="${posterScope === 'full_night' ? 'background: var(--surface); color: var(--ink)' : 'color: var(--ink-muted)'}">📚 全晚总榜（共 ${activeRoom.epoch || 1} 轮）</button>
+            </div>
+          ` : ''}
           <div class="grid grid-cols-3 gap-1.5">
             ${THEMES.map((t) => `
               <button type="button" data-ptheme="${t.id}" class="btn-ptheme btn-press py-1.5 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 whitespace-nowrap"
@@ -3422,10 +3451,18 @@ function openPosterPreviewSheet() {
         </div>
       `,
       `
-        <button type="button" id="btn-copy-scoretext" class="btn-press btn-soft-brand px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0">${iconSvg('Copy', 14)}<span>复制文字战报</span></button>
+        <button type="button" id="btn-copy-scoretext" class="btn-press btn-soft-brand px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0">${iconSvg('Copy', 14)}<span>${posterScope === 'full_night' ? '复制全晚总榜' : '复制文字战报'}</span></button>
         <button type="button" id="btn-download-poster" disabled class="btn-press btn-brand flex-1 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5">${iconSvg('Download', 14)}<span>保存高清 PNG</span></button>
       `
     );
+
+    document.querySelectorAll('.btn-pscope').forEach((b) => {
+      b.addEventListener('click', () => {
+        posterScope = b.dataset.pscope;
+        playSfx('tap');
+        renderPoster();
+      });
+    });
 
     document.querySelectorAll('.btn-ptheme').forEach((b) => {
       b.addEventListener('click', () => {
@@ -3436,7 +3473,7 @@ function openPosterPreviewSheet() {
     });
 
     document.getElementById('btn-copy-scoretext').addEventListener('click', () => {
-      copyText(buildWeChatScoreText(), '文字战报已复制，去微信群粘贴吧！');
+      copyText(buildWeChatScoreText(), posterScope === 'full_night' ? '全晚累计总榜已复制！' : '文字战报已复制，去微信群粘贴吧！');
     });
 
     const dlBtn = document.getElementById('btn-download-poster');
@@ -3444,7 +3481,7 @@ function openPosterPreviewSheet() {
       if (!currentDataUrl) return;
       const a = document.createElement('a');
       a.href = currentDataUrl;
-      a.download = `${activeRoom.name}_战绩海报.png`;
+      a.download = `${activeRoom.name}_${posterScope === 'full_night' ? '全晚总榜海报' : '战绩海报'}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -3452,15 +3489,14 @@ function openPosterPreviewSheet() {
     });
 
     const myTheme = posterTheme;
-    const dataUrl = await generateScorecardPoster({
-      room: activeRoom,
-      seats,
-      metrics,
-      series,
-      titles,
-      themeId: myTheme
-    });
-    if (myTheme !== posterTheme) return;
+    const myScope = posterScope;
+    let posterArgs = { room: activeRoom, seats, metrics, series, titles, themeId: myTheme, mode: 'round', epochCount: activeRoom.epoch || 1 };
+    if (myScope === 'full_night' && hasFullNight) {
+      const { fullSeats, fullMetrics } = buildFullNightData();
+      posterArgs = { room: activeRoom, seats: fullSeats, metrics: fullMetrics, series: [], titles: {}, themeId: myTheme, mode: 'full_night', epochCount: activeRoom.epoch || 1 };
+    }
+    const dataUrl = await generateScorecardPoster(posterArgs);
+    if (myTheme !== posterTheme || myScope !== posterScope) return;
     currentDataUrl = dataUrl;
     const wrap = document.getElementById('poster-img-wrap');
     if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="牌局战绩海报" class="w-full h-auto block" />`;
@@ -3912,7 +3948,7 @@ function openBatchGiveSheet(initialMode) {
                           <div class="text-[10px] font-semibold" style="color:${isW ? 'var(--pos-red)' : 'var(--ink-muted)'}">${isW ? '胜方搭档' : '负方搭档'}</div>
                         </div>
                       </div>
-                      <span class="text-xs font-extrabold num shrink-0" style="color:${scoreColor(isW ? unit : -unit)}">${formatSigned(isW ? unit : -unit)}</span>
+                      <span data-t2v2-delta="${escapeHtml(s.id)}" class="text-xs font-extrabold num shrink-0" style="color:${scoreColor(isW ? unit : -unit)}">${formatSigned(isW ? unit : -unit)}</span>
                     </button>
                   `;
                 }).join('')}
@@ -3948,7 +3984,7 @@ function openBatchGiveSheet(initialMode) {
         `
           <div class="mr-auto text-xs">
             <span style="color: var(--ink-muted)">×${mult} 倍 · 胜方每人</span>
-            <strong class="text-sm num ml-1" style="color:${scoreColor(unit)}">+${unit} 分</strong>
+            <strong id="t2v2-footer-unit" class="text-sm num ml-1" style="color:${scoreColor(unit)}">+${unit} 分</strong>
           </div>
           <button type="button" id="btn-t2v2-submit" ${unit <= 0 || submitting || teamWinners.length !== 2 ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2.5 rounded-xl text-xs font-bold">
             ${submitting ? '提交中…' : '一键记分'}
@@ -3982,10 +4018,24 @@ function openBatchGiveSheet(initialMode) {
           renderBody();
         });
       });
+      const sync2v2Live = () => {
+        const u = round2(Math.max(0, Number(teamBase) || 0) * mult);
+        document.querySelectorAll('[data-t2v2-delta]').forEach((el) => {
+          const isW = winnerSet.has(el.dataset.t2v2Delta);
+          const val = isW ? u : -u;
+          el.textContent = formatSigned(val);
+          el.style.color = scoreColor(val);
+        });
+        const fEl = document.getElementById('t2v2-footer-unit');
+        if (fEl) { fEl.textContent = `+${u} 分`; fEl.style.color = scoreColor(u); }
+        const subBtn = document.getElementById('btn-t2v2-submit');
+        if (subBtn) subBtn.disabled = u <= 0 || submitting || teamWinners.length !== 2;
+      };
       document.getElementById('inp-t2v2-base').addEventListener('input', (e) => {
         const v = Number(e.target.value);
         teamBase = Number.isFinite(v) && v >= 0 ? v : 0;
         if (teamBase > 0) safeSet(OVT_BASE_KEY, String(teamBase));
+        sync2v2Live();
       });
       document.getElementById('inp-t2v2-base').addEventListener('change', () => renderBody());
       document.getElementById('btn-t2v2-bminus').addEventListener('click', () => { teamBombs = Math.max(0, teamBombs - 1); playSfx('tap'); renderBody(); });
@@ -4033,7 +4083,7 @@ function openBatchGiveSheet(initialMode) {
                         <div class="w-8 h-8 rounded-lg overflow-hidden shrink-0">${getAvatarSvg(s.avatar)}</div>
                         <span class="text-xs font-bold truncate">${escapeHtml(s.name)}</span>
                       </div>
-                      <span class="text-xs font-extrabold num shrink-0" style="color:${scoreColor(isLL ? llDelta : farmerDelta)}">${formatSigned(isLL ? llDelta : farmerDelta)}</span>
+                      <span data-ovt-delta="${escapeHtml(s.id)}" class="text-xs font-extrabold num shrink-0" style="color:${scoreColor(isLL ? llDelta : farmerDelta)}">${formatSigned(isLL ? llDelta : farmerDelta)}</span>
                     </button>
                   `;
                 }).join('')}
@@ -4076,7 +4126,7 @@ function openBatchGiveSheet(initialMode) {
         `
           <div class="mr-auto text-xs">
             <span style="color: var(--ink-muted)">×${mult} 倍 · 庄家</span>
-            <strong class="text-sm num ml-1" style="color:${scoreColor(llDelta)}">${formatSigned(llDelta)} 分</strong>
+            <strong id="ovt-footer-delta" class="text-sm num ml-1" style="color:${scoreColor(llDelta)}">${formatSigned(llDelta)} 分</strong>
           </div>
           <button type="button" id="btn-ovt-submit" ${unit <= 0 || submitting ? 'disabled' : ''} class="btn-press btn-brand px-5 py-2.5 rounded-xl text-xs font-bold">
             ${submitting ? '提交中…' : '一键记分'}
@@ -4101,10 +4151,25 @@ function openBatchGiveSheet(initialMode) {
           renderBody();
         });
       });
+      const syncOvtLive = () => {
+        const u = round2(Math.max(0, Number(ovtBase) || 0) * mult);
+        const ld = round2((ovtLandlordWins ? 1 : -1) * u * othersOfLL.length);
+        const fd = round2((ovtLandlordWins ? -1 : 1) * u);
+        document.querySelectorAll('[data-ovt-delta]').forEach((el) => {
+          const val = el.dataset.ovtDelta === ovtLandlordId ? ld : fd;
+          el.textContent = formatSigned(val);
+          el.style.color = scoreColor(val);
+        });
+        const fEl = document.getElementById('ovt-footer-delta');
+        if (fEl) { fEl.textContent = `${formatSigned(ld)} 分`; fEl.style.color = scoreColor(ld); }
+        const subBtn = document.getElementById('btn-ovt-submit');
+        if (subBtn) subBtn.disabled = u <= 0 || submitting;
+      };
       document.getElementById('inp-ovt-base').addEventListener('input', (e) => {
         const v = Number(e.target.value);
         ovtBase = Number.isFinite(v) && v >= 0 ? v : 0;
         if (ovtBase > 0) safeSet(OVT_BASE_KEY, String(ovtBase));
+        syncOvtLive();
       });
       document.getElementById('inp-ovt-base').addEventListener('change', () => renderBody());
       document.getElementById('btn-ovt-bminus').addEventListener('click', () => { ovtBombs = Math.max(0, ovtBombs - 1); playSfx('tap'); renderBody(); });
@@ -4148,14 +4213,15 @@ function openBatchGiveSheet(initialMode) {
             </div>
           ` : ''}
 
-          <!-- Clean One-Line Uniform Quick-Fill -->
-          <div class="flex items-center justify-between gap-2 text-xs">
+          <!-- Clean One-Line Uniform Quick-Fill + All ×2 -->
+          <div class="flex items-center justify-between gap-1.5 text-xs">
             <span class="font-semibold shrink-0" style="color: var(--ink-muted)">全员同分</span>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1 flex-wrap justify-end">
               ${[1, 2, 5, 10, 20].map((v) => `
-                <button type="button" data-uni="${v}" class="btn-uni btn-press px-2.5 py-1.5 rounded-lg border font-bold" style="border-color: var(--border-soft); background: var(--surface-subtle)">${v}</button>
+                <button type="button" data-uni="${v}" class="btn-uni btn-press px-2 py-1.5 rounded-lg border font-bold" style="border-color: var(--border-soft); background: var(--surface-subtle)">${v}</button>
               `).join('')}
-              <button type="button" id="btn-uni-clear" class="btn-press px-2 py-1.5 rounded-lg font-medium" style="color: var(--ink-muted)">清零</button>
+              <button type="button" id="btn-uni-double" title="所有已填分数翻倍" class="btn-press px-2 py-1.5 rounded-lg font-extrabold badge-host">×2</button>
+              <button type="button" id="btn-uni-clear" class="btn-press px-1.5 py-1.5 rounded-lg font-medium" style="color: var(--ink-muted)">清零</button>
             </div>
           </div>
 
@@ -4242,6 +4308,14 @@ function openBatchGiveSheet(initialMode) {
     });
     document.getElementById('btn-uni-clear').addEventListener('click', () => {
       others.forEach((p) => { amounts[p.id] = ''; }); playSfx('tap'); renderBody();
+    });
+    document.getElementById('btn-uni-double').addEventListener('click', () => {
+      let changed = false;
+      others.forEach((p) => {
+        const cur = round2(Number(amounts[p.id]) || 0);
+        if (cur > 0) { amounts[p.id] = String(round2(cur * 2)); changed = true; }
+      });
+      if (changed) { playSfx('tap'); renderBody(); }
     });
     document.querySelectorAll('.btn-b-step').forEach((b) => {
       b.addEventListener('click', () => {

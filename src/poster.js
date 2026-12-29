@@ -117,7 +117,8 @@ function drawRoundedAvatar(ctx, img, x, y, size, radius, borderColor, borderWidt
   }
 }
 
-export async function generateScorecardPoster({ room, seats, metrics, series, titles, themeId }) {
+export async function generateScorecardPoster({ room, seats, metrics, series, titles, themeId, mode = 'round', epochCount = 1 }) {
+  const isFullNight = mode === 'full_night';
   const pal = POSTER_PALETTES[themeId] || POSTER_PALETTES.indigo;
   const redPos = room.redPositive !== false;
   const scoreCol = (v) => {
@@ -136,8 +137,8 @@ export async function generateScorecardPoster({ room, seats, metrics, series, ti
 
   const sorted = [...seats].sort((a, b) => (metrics[b.id]?.score || 0) - (metrics[a.id]?.score || 0));
   const rowCount = sorted.length;
-  const hasTrend = series.length > 1;
-  const hasAwards = (room.transfers || []).length > 0 && seats.length >= 2;
+  const hasTrend = !isFullNight && series.length > 1;
+  const hasAwards = !isFullNight && (room.transfers || []).length > 0 && seats.length >= 2;
 
   const W = 840;
   const headerH = 228;
@@ -185,7 +186,7 @@ export async function generateScorecardPoster({ room, seats, metrics, series, ti
   ctx.textAlign = 'center';
   ctx.font = '600 22px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.globalAlpha = 0.88;
-  ctx.fillText('♠ ♥ ♣ ♦  牌 局 战 绩 海 报', W / 2, 62);
+  ctx.fillText(isFullNight ? '♠ ♥ ♣ ♦  全 晚 累 计 总 榜' : '♠ ♥ ♣ ♦  牌 局 战 绩 海 报', W / 2, 62);
   ctx.globalAlpha = 1;
 
   ctx.font = '800 42px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -195,7 +196,13 @@ export async function generateScorecardPoster({ room, seats, metrics, series, ti
   const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   ctx.font = '500 22px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.globalAlpha = 0.85;
-  ctx.fillText(`房号 ${room.roomCode}  ·  第 ${room.epoch || 1} 轮  ·  共 ${(room.transfers || []).length} 笔  ·  ${dateStr}`, W / 2, 166);
+  ctx.fillText(
+    isFullNight
+      ? `房号 ${room.roomCode}  ·  全晚累计 ${epochCount} 轮  ·  ${dateStr}`
+      : `房号 ${room.roomCode}  ·  第 ${room.epoch || 1} 轮  ·  共 ${(room.transfers || []).length} 笔  ·  ${dateStr}`,
+    W / 2,
+    166
+  );
   ctx.globalAlpha = 1;
 
   // MVP Spotlight Card (Overlapping Header, with Real Avatar!)
@@ -221,11 +228,11 @@ export async function generateScorecardPoster({ room, seats, metrics, series, ti
   ctx.textAlign = 'left';
   ctx.fillStyle = pal.amber;
   ctx.font = '700 21px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('👑 本场领跑 MVP', mvpTextX, y + 48);
+  ctx.fillText(isFullNight ? '👑 全晚终极 MVP' : '👑 本场领跑 MVP', mvpTextX, y + 48);
 
   ctx.fillStyle = pal.ink;
   ctx.font = '800 32px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-  const mvpTitle = mvp && titles[mvp.id] ? ` · ${titles[mvp.id].text}` : '';
+  const mvpTitle = !isFullNight && mvp && titles[mvp.id] ? ` · ${titles[mvp.id].text}` : '';
   const mvpDisplay = mvp ? `${mvp.name.slice(0, 8)}${mvpTitle}` : '旗鼓相当';
   ctx.fillText(mvpDisplay, mvpTextX, y + 90);
 
@@ -247,7 +254,7 @@ export async function generateScorecardPoster({ room, seats, metrics, series, ti
   ctx.textAlign = 'left';
   ctx.fillStyle = pal.muted;
   ctx.font = '700 22px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('实时积分榜', padX + 28, y + 46);
+  ctx.fillText(isFullNight ? `全晚累计总排行（共 ${epochCount} 轮）` : '实时积分榜', padX + 28, y + 46);
   ctx.textAlign = 'right';
   ctx.fillText('总得分', padX + cardW - 28, y + 46);
 
