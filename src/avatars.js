@@ -1,17 +1,22 @@
+import origCardCat from './assets/memes/orig_card_cat.webp';
+import origSmugTabby from './assets/memes/orig_smug_tabby.webp';
+import origColdHoodie from './assets/memes/orig_cold_hoodie.webp';
+import origTantrumDuck from './assets/memes/orig_tantrum_duck.webp';
+import origFightCats from './assets/memes/orig_fight_cats.webp';
+import origWhisperDogs from './assets/memes/orig_whisper_dogs.webp';
+import origBrickHamster from './assets/memes/orig_brick_hamster.webp';
+import origFisheyeDog from './assets/memes/orig_fisheye_dog.webp';
+import origPokerPigeon from './assets/memes/orig_poker_pigeon.webp';
+import origEyeEgg from './assets/memes/orig_eye_egg.webp';
+import origFlatCat from './assets/memes/orig_flat_cat.webp';
+import origChinMonkey from './assets/memes/orig_chin_monkey.webp';
+
 import absSmokeCat from './assets/memes/abs_smoke_cat.webp';
 import absWatergunDog from './assets/memes/abs_watergun_dog.webp';
 import absPointHusky from './assets/memes/abs_point_husky.webp';
-import absThumbCat from './assets/memes/abs_thumb_cat.webp';
 import absPhoneCat from './assets/memes/abs_phone_cat.webp';
-import absShibaShades from './assets/memes/abs_shiba_shades.webp';
 import absHuhDoodle from './assets/memes/abs_huh_doodle.webp';
-import absCryCat from './assets/memes/abs_cry_cat.webp';
-import absBananaHamster from './assets/memes/abs_banana_hamster.webp';
-import absWineCat from './assets/memes/abs_wine_cat.webp';
-import absFacepalmDog from './assets/memes/abs_facepalm_dog.webp';
 import absPokerFrog from './assets/memes/abs_poker_frog.webp';
-import absStunnedMonkey from './assets/memes/abs_stunned_monkey.webp';
-import absBonkShiba from './assets/memes/abs_bonk_shiba.webp';
 import absGoldDuck from './assets/memes/abs_gold_duck.webp';
 import absTeaPanda from './assets/memes/abs_tea_panda.webp';
 
@@ -44,23 +49,27 @@ export const AVATAR_CATEGORIES = [
 
 export const AVATARS = [
   // ============================================================
-  // 16 REAL-PHOTO + MS-PAINT COLLAGE ABSTRACT MEMES (真·抽象包浆)
+  // 20 ORIGINAL POKER-THEMED ABSTRACT SHITPOST AVATARS (🤪 抽象)
   // ============================================================
+  { id: 'orig_card_cat', label: '仰拍亮牌猫', category: 'abstract', imgUrl: origCardCat },
+  { id: 'orig_cold_hoodie', label: '冷漠卫衣', category: 'abstract', imgUrl: origColdHoodie },
+  { id: 'orig_brick_hamster', label: '举砖暴躁鼠', category: 'abstract', imgUrl: origBrickHamster },
+  { id: 'orig_eye_egg', label: '沧桑人眼蛋', category: 'abstract', imgUrl: origEyeEgg },
+  { id: 'orig_poker_pigeon', label: '捏牌肥鸽子', category: 'abstract', imgUrl: origPokerPigeon },
+  { id: 'orig_tantrum_duck', label: '撒泼打滚鸭', category: 'abstract', imgUrl: origTantrumDuck },
+  { id: 'orig_fight_cats', label: '锁喉双猫', category: 'abstract', imgUrl: origFightCats },
+  { id: 'orig_smug_tabby', label: '斜眼挑衅猫', category: 'abstract', imgUrl: origSmugTabby },
+  { id: 'orig_fisheye_dog', label: '俯拍求饶狗', category: 'abstract', imgUrl: origFisheyeDog },
+  { id: 'orig_flat_cat', label: '摊平输麻猫', category: 'abstract', imgUrl: origFlatCat },
+  { id: 'orig_whisper_dogs', label: '贴耳密谋狗', category: 'abstract', imgUrl: origWhisperDogs },
+  { id: 'orig_chin_monkey', label: '托腮沉思猴', category: 'abstract', imgUrl: origChinMonkey },
   { id: 'abs_smoke_cat', label: '抽烟橘猫', category: 'abstract', imgUrl: absSmokeCat },
   { id: 'abs_watergun_dog', label: '水枪呲你', category: 'abstract', imgUrl: absWatergunDog },
   { id: 'abs_point_husky', label: '就你二哈', category: 'abstract', imgUrl: absPointHusky },
-  { id: 'abs_huh_doodle', label: '啊这简笔', category: 'abstract', imgUrl: absHuhDoodle },
   { id: 'abs_poker_frog', label: '打牌墨镜蛙', category: 'abstract', imgUrl: absPokerFrog },
-  { id: 'abs_thumb_cat', label: '勉强点赞', category: 'abstract', imgUrl: absThumbCat },
+  { id: 'abs_huh_doodle', label: '啊这简笔', category: 'abstract', imgUrl: absHuhDoodle },
   { id: 'abs_tea_panda', label: '喝茶熊猫', category: 'abstract', imgUrl: absTeaPanda },
   { id: 'abs_phone_cat', label: '熬夜看机', category: 'abstract', imgUrl: absPhoneCat },
-  { id: 'abs_shiba_shades', label: '斜眼墨镜柴', category: 'abstract', imgUrl: absShibaShades },
-  { id: 'abs_cry_cat', label: '擦泪橘猫', category: 'abstract', imgUrl: absCryCat },
-  { id: 'abs_wine_cat', label: '红酒白猫', category: 'abstract', imgUrl: absWineCat },
-  { id: 'abs_bonk_shiba', label: '敲头柴犬', category: 'abstract', imgUrl: absBonkShiba },
-  { id: 'abs_banana_hamster', label: '香蕉鼠鼠', category: 'abstract', imgUrl: absBananaHamster },
-  { id: 'abs_facepalm_dog', label: '拍脑门狗', category: 'abstract', imgUrl: absFacepalmDog },
-  { id: 'abs_stunned_monkey', label: '懵逼炸毛猴', category: 'abstract', imgUrl: absStunnedMonkey },
   { id: 'abs_gold_duck', label: '金链大白鸭', category: 'abstract', imgUrl: absGoldDuck },
 
   // ============================================================
