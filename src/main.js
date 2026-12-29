@@ -736,6 +736,13 @@ function handleToolResultEvent(msg) {
     shootDanmaku('🎲', `${msg.actorName} ${msg.dice.length > 1 ? `${msg.dice.length}颗骰子` : ''}摇出了 ${msg.sum} 点${msg.dice.length > 1 ? ` (${diceTxt})` : ''}`, { highlight: true });
     const box = document.getElementById('tool-live-result');
     if (box) box.innerHTML = renderToolResultCard(msg);
+  } else if (msg.tool === 'shuffle_seats') {
+    const orderTxt = (msg.orderNames || []).join(' → ');
+    shootDanmaku('🌪️', `${msg.actorName} 发起大风吹换座！新排位：${orderTxt}`, { highlight: true });
+    fireConfetti(false);
+    renderApp();
+    const box = document.getElementById('tool-live-result');
+    if (box) box.innerHTML = renderToolResultCard(msg);
   }
 }
 
@@ -821,6 +828,20 @@ function renderToolResultCard(msg) {
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
         <div class="text-xs" style="color: var(--ink-muted)">${isRotate ? '已顺时针移交「庄」徽章' : msg.assignDealer ? (msg.isRepeatDealer ? '强势蝉联，继续佩戴「庄」徽章' : '已自动佩戴「庄」徽章') : '仅随机点名，未改动庄家'}</div>
+      </div>
+    `;
+  }
+  if (msg.tool === 'shuffle_seats') {
+    const names = msg.orderNames || [];
+    return `
+      <div class="p-4 rounded-2xl border text-center space-y-2" style="background: var(--surface-subtle); border-color: var(--brand)">
+        <div class="text-xs font-semibold" style="color: var(--brand)">🌪️ 大风吹 · 新顺时针排位</div>
+        <div class="flex items-center justify-center gap-1.5 flex-wrap">
+          ${names.map((nm, i) => `
+            <span class="px-2 py-0.5 rounded-full text-xs font-extrabold border" style="background: var(--surface); border-color: var(--border-soft)">${i + 1}. ${escapeHtml(nm)}</span>
+          `).join('')}
+        </div>
+        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · 全员牌桌方位已同步更新</div>
       </div>
     `;
   }
@@ -1229,6 +1250,13 @@ function ensureOverlayDom() {
     }
     sStartX = 0; sStartY = 0; sMode = null; sMoved = 0;
   }, { passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const ov = document.getElementById('overlay');
+      if (ov && !ov.classList.contains('hidden')) closeSheet();
+    }
+  });
 }
 
 function showToast(msg, opts = {}) {
@@ -1257,7 +1285,16 @@ function showToast(msg, opts = {}) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), opts?.duration || 2400);
 }
 
+let activeSheetCleanup = null;
+function setSheetCleanup(fn) {
+  if (activeSheetCleanup) {
+    try { activeSheetCleanup(); } catch (_) {}
+  }
+  activeSheetCleanup = typeof fn === 'function' ? fn : null;
+}
+
 function openSheet(title, bodyHtml, footerHtml) {
+  setSheetCleanup(null);
   ensureOverlayDom();
   document.getElementById('sheet-title').textContent = title;
   document.getElementById('sheet-body').innerHTML = bodyHtml;
@@ -1273,6 +1310,7 @@ function openSheet(title, bodyHtml, footerHtml) {
 }
 
 function closeSheet() {
+  setSheetCleanup(null);
   const ov = document.getElementById('overlay');
   if (ov) ov.classList.add('hidden');
 }
@@ -2327,6 +2365,37 @@ function renderRoomView(root) {
   root.querySelectorAll('.btn-il-del').forEach((b) => {
     b.addEventListener('click', () => undoTransfer(b.dataset.ilDel));
   });
+  root.querySelectorAll('.btn-il-replay').forEach((b) => {
+    let armTimer = null;
+    b.addEventListener('click', async () => {
+      const tx = getTransfers().find((t) => t.id === b.dataset.ilReplay);
+      if (!tx || !Array.isArray(tx.items) || !tx.items.length) return;
+      const validIds = new Set([...getSeats().map((s) => s.id), POT_ID]);
+      const items = tx.items.filter((it) => validIds.has(it.fromId) && validIds.has(it.toId) && it.fromId !== it.toId && Number(it.amount) > 0);
+      if (!items.length) { showToast('相关座位已变动，无法复记'); return; }
+      if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+        playSfx('tap');
+        openSingleGiveSheet(items[0].fromId, items[0].toId, items[0].amount);
+        return;
+      }
+      if (b.dataset.armed !== '1') {
+        b.dataset.armed = '1';
+        b.innerHTML = '<span>确认再记?</span>';
+        b.style.color = 'var(--amber)';
+        playSfx('tap');
+        clearTimeout(armTimer);
+        armTimer = setTimeout(() => {
+          b.dataset.armed = '0';
+          b.innerHTML = '<span>⚡</span><span>复记</span>';
+          b.style.color = 'var(--brand)';
+        }, 3500);
+        return;
+      }
+      clearTimeout(armTimer);
+      b.dataset.armed = '0';
+      await submitTransfer(items.map((it) => ({ fromId: it.fromId, toId: it.toId, amount: Number(it.amount) })), tx.tag || '');
+    });
+  });
   const ilCsv = document.getElementById('btn-il-csv');
   if (ilCsv) ilCsv.addEventListener('click', exportCSV);
   const ilCopy = document.getElementById('btn-il-copy');
@@ -2639,6 +2708,8 @@ function buildInlineLedgerHtml() {
         ? `<div class="text-center py-10 text-xs" style="color: var(--ink-muted)">暂无给分流水 · 右滑即可返回牌桌</div>`
         : `<div class="space-y-2">${filtered.map(({ tx, idx }) => {
             const canDel = tx.createdBy === profile.id || isHost();
+            const validIds = new Set([...seats.map((s) => s.id), POT_ID]);
+            const canReplay = Array.isArray(tx.items) && tx.items.length > 0 && tx.items.every((it) => validIds.has(it.fromId) && validIds.has(it.toId));
             return `
               <div class="p-3 rounded-2xl border space-y-1.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
                 <div class="flex items-center justify-between gap-2 text-xs" style="color: var(--ink-muted)">
@@ -2647,7 +2718,10 @@ function buildInlineLedgerHtml() {
                     <span class="num">${formatTime(tx.createdAt)}</span>
                     ${tx.tag ? `<span class="px-2 py-0.5 rounded-full font-semibold" style="background: var(--brand-soft); color: var(--brand)">${escapeHtml(tx.tag)}</span>` : ''}
                   </div>
-                  ${canDel ? `<button type="button" data-il-del="${escapeHtml(tx.id)}" class="btn-il-del inline-flex items-center gap-1 font-semibold hover:underline" style="color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
+                  <div class="flex items-center gap-2.5 shrink-0">
+                    ${canReplay ? `<button type="button" data-il-replay="${escapeHtml(tx.id)}" class="btn-il-replay inline-flex items-center gap-0.5 font-semibold hover:underline" style="color: var(--brand)"><span>⚡</span><span>复记</span></button>` : ''}
+                    ${canDel ? `<button type="button" data-il-del="${escapeHtml(tx.id)}" class="btn-il-del inline-flex items-center gap-1 font-semibold hover:underline" style="color: var(--pos-red)">${iconSvg('RotateCcw', 12)}<span>撤回</span></button>` : ''}
+                  </div>
                 </div>
                 <div class="space-y-1">
                   ${(tx.items || []).map((it) => {
@@ -3144,6 +3218,19 @@ function openToolsSheet() {
               </div>
             </div>
 
+            ${isHost() && getSeats().length >= 2 ? `
+              <div class="p-3.5 rounded-2xl border flex items-center justify-between gap-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold flex items-center gap-1.5">
+                    <span>🌪️</span>
+                    <span>大风吹 · 随机抓阄换座</span>
+                  </div>
+                  <div class="text-xs mt-0.5 truncate" style="color: var(--ink-muted)">房主一键重排顺时针围坐，换个新对家转运</div>
+                </div>
+                <button type="button" id="btn-shuffle-seats-tool" class="btn-press btn-soft-brand px-3 py-2 rounded-xl text-xs font-bold shrink-0">随机换座</button>
+              </div>
+            ` : ''}
+
             <div class="p-3.5 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
               <div class="text-xs font-bold flex items-center gap-1.5">
                 <span style="color: var(--brand)">${iconSvg('Dices', 14)}</span>
@@ -3209,6 +3296,13 @@ function openToolsSheet() {
     });
     document.getElementById('btn-rotate-dealer').addEventListener('click', () => runRoomTool('rotate_dealer'));
     document.getElementById('btn-draw-assign').addEventListener('click', () => runRoomTool('draw_dealer', { assignDealer: true }));
+    const shufToolBtn = document.getElementById('btn-shuffle-seats-tool');
+    if (shufToolBtn) {
+      shufToolBtn.addEventListener('click', () => {
+        closeSheet();
+        runRoomTool('shuffle_seats');
+      });
+    }
     document.getElementById('btn-roll-1').addEventListener('click', () => runRoomTool('roll_dice', { count: 1 }));
     document.getElementById('btn-roll-2').addEventListener('click', () => runRoomTool('roll_dice', { count: 2 }));
     document.getElementById('btn-roll-3').addEventListener('click', () => runRoomTool('roll_dice', { count: 3 }));
@@ -3657,20 +3751,20 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
       const cur = round2(Number(rawVal) || 0);
       if (cur > 0) { rawVal = String(round2(cur * 2)); tapHaptic(); playSfx('tap'); syncDisplay(); }
     });
+    const applyKey = (k) => {
+      if (k === '⌫') rawVal = rawVal.slice(0, -1);
+      else if (k === '清零') rawVal = '';
+      else if (k === '.') { if (!rawVal.includes('.')) rawVal = (rawVal || '0') + '.'; }
+      else {
+        if (rawVal === '0' && k === '0') rawVal = '0';
+        else if (rawVal.length < 7) rawVal = rawVal === '0' ? k : rawVal + k;
+      }
+      tapHaptic();
+      playSfx('tap');
+      syncDisplay();
+    };
     document.querySelectorAll('.btn-key').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const k = btn.dataset.key;
-        if (k === '⌫') rawVal = rawVal.slice(0, -1);
-        else if (k === '清零') rawVal = '';
-        else if (k === '.') { if (!rawVal.includes('.')) rawVal = (rawVal || '0') + '.'; }
-        else {
-          if (rawVal === '0' && k === '0') rawVal = '0';
-          else if (rawVal.length < 7) rawVal = rawVal === '0' ? k : rawVal + k;
-        }
-        tapHaptic();
-        playSfx('tap');
-        syncDisplay();
-      });
+      btn.addEventListener('click', () => applyKey(btn.dataset.key));
     });
     document.querySelectorAll('.btn-g-tag').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3694,6 +3788,28 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
       else syncDisplay();
     };
     confirmBtn.addEventListener('click', submit);
+
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      if (e.key >= '0' && e.key <= '9') { e.preventDefault(); applyKey(e.key); }
+      else if (e.key === '.') { e.preventDefault(); applyKey('.'); }
+      else if (e.key === 'Backspace') { e.preventDefault(); applyKey('⌫'); }
+      else if (e.key === 'Delete' || e.key === 'c' || e.key === 'C') { e.preventDefault(); applyKey('清零'); }
+      else if (e.key === '*' || e.key === 'x' || e.key === 'X') {
+        const cur = round2(Number(rawVal) || 0);
+        if (cur > 0) { e.preventDefault(); rawVal = String(round2(cur * 2)); playSfx('tap'); syncDisplay(); }
+      } else if (e.key === '/') {
+        const cur = round2(Number(rawVal) || 0);
+        if (cur > 0) { e.preventDefault(); rawVal = String(round2(cur / 2)); playSfx('tap'); syncDisplay(); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    setSheetCleanup(() => window.removeEventListener('keydown', onKey));
   };
 
   renderBody();
@@ -4849,11 +4965,11 @@ function openRoomSettingsSheet() {
           ` : ''}
         </div>
 
-        ${host && seats.length >= 3 ? `
+        ${host && seats.length >= 2 ? `
           <div class="p-3.5 rounded-2xl border space-y-2.5" style="background: var(--surface-subtle); border-color: var(--border-soft)">
             <div class="flex items-center justify-between gap-2">
               <span class="font-bold">🪑 顺时针调座（匹配现实方位）</span>
-              <span class="text-[11px]" style="color: var(--ink-muted)">全员同步</span>
+              <button type="button" id="btn-shuffle-seats-set" class="btn-press btn-soft-brand px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0">🌪️ 随机换座</button>
             </div>
             <div class="space-y-1.5">
               ${seats.map((s, idx) => `
@@ -4936,6 +5052,13 @@ function openRoomSettingsSheet() {
         }
       });
     });
+    const shufSetBtn = document.getElementById('btn-shuffle-seats-set');
+    if (shufSetBtn) {
+      shufSetBtn.addEventListener('click', () => {
+        closeSheet();
+        runRoomTool('shuffle_seats');
+      });
+    }
     document.getElementById('btn-save-rname').addEventListener('click', async () => {
       const nv = document.getElementById('set-room-name').value.trim();
       if (nv && (await patchRoomSettings({ name: nv }))) showToast('房间名已更新');

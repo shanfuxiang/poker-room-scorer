@@ -873,6 +873,37 @@ app.post('/api/rooms/:code/tool', (req, res) => {
     return res.json(payload);
   }
 
+  if (action === 'shuffle_seats') {
+    if (actor.id !== room.hostId) return res.status(403).json({ error: '仅房主可发起大风吹随机换座' });
+    if (room.seats.length < 2) return res.status(400).json({ error: '至少需要 2 位玩家才能随机换座' });
+    const prevKey = room.seats.map((s) => s.id).join(',');
+    let shuffled = room.seats.slice();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      shuffled = room.seats.slice();
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      if (shuffled.map((s) => s.id).join(',') !== prevKey) break;
+    }
+    room.seats = shuffled;
+    room.updatedAt = now;
+    scheduleSave();
+    const snapshot = buildPublicRoomSnapshot(room);
+    const payload = {
+      type: 'tool_result',
+      tool: 'shuffle_seats',
+      id: 'tl_' + now,
+      actorId: actor.id,
+      actorName: actor.name,
+      orderNames: shuffled.map((s) => s.name),
+      room: snapshot,
+      ts: now
+    };
+    broadcastToRoom(room.roomCode, payload);
+    return res.json(payload);
+  }
+
   if (action === 'countdown') {
     const seconds = Math.max(5, Math.min(60, Math.round(Number(req.body?.seconds) || 30)));
     const payload = {

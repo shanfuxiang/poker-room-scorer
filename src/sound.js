@@ -1924,5 +1924,27 @@ export function announceToolFx(msg) {
       classic: [`倒计时结束，请尽快出牌`]
     }, pack.id);
     setTimeout(() => speakLine(line), 120);
+  } else if (msg.tool === 'shuffle_seats') {
+    playSfx('fanfare');
+    const line = pickPackLine('tool_shuffle_seats', {
+      jianghu: [
+        '大风吹！全桌抓阄换座完毕，快看看你的新对家！',
+        '风水轮流转！座位已随机重排，手气统统洗牌！'
+      ],
+      roast: [
+        '大风吹起！座位重新洗牌，手气臭的赶紧趁机换个风水！',
+        '全员搬家完毕！快瞅瞅这回是谁坐你下家卡你牌！'
+      ],
+      drama: [
+        '家人们大风吹来啦！全桌重新抓阄排位，命运重新洗牌！',
+        '全体起立大挪移！新对家新上家，这把给我支棱起来！'
+      ],
+      hype: [
+        '牌桌阵型重组！全员随机抓阄换座完成，新对局蓄势待发！',
+        '排位洗牌完毕！全新座次已就绪！'
+      ],
+      classic: ['大风吹随机换座已完成，请按新座次就位']
+    }, pack.id);
+    setTimeout(() => speakLine(line), 180);
   }
 }
