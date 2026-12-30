@@ -2113,7 +2113,7 @@ function renderRoomView(root) {
         <div id="room-swipe-track" class="swipe-track" style="transform: translate3d(-${activeRoomTab * 33.333333}%, 0, 0);">
 
           <!-- ==================== PANE 0: 牌桌记分 (支持 2-8 人俯视围坐 / 列表) ==================== -->
-          <div class="swipe-pane px-3.5 pb-24 space-y-2">
+          <div class="swipe-pane ${activeRoomTab !== 0 ? 'is-inactive' : ''} px-3.5 pb-24 space-y-2">
             ${layoutMode === 'table'
               ? buildPokerTableViewHtml({ seats, metrics, titles, onlineSet, leaderId, potBalance, showPot })
               : `
@@ -2345,12 +2345,12 @@ function renderRoomView(root) {
           </div>
 
           <!-- ==================== PANE 1: 完整给分流水 (右滑返回牌桌) ==================== -->
-          <div class="swipe-pane px-3.5 pb-24 space-y-3">
+          <div class="swipe-pane ${activeRoomTab !== 1 ? 'is-inactive' : ''} px-3.5 pb-24 space-y-3">
             ${buildInlineLedgerHtml()}
           </div>
 
           <!-- ==================== PANE 2: 走势曲线与江湖榜 (右滑返回流水) ==================== -->
-          <div class="swipe-pane px-3.5 pb-24 space-y-3">
+          <div class="swipe-pane ${activeRoomTab !== 2 ? 'is-inactive' : ''} px-3.5 pb-24 space-y-3">
             <div class="card-surface rounded-2xl p-3.5 space-y-3">
               ${buildTrendAndAwardsHtml()}
             </div>
@@ -2632,6 +2632,7 @@ function switchRoomTab(idx) {
     openSwipeCardId = null;
     playSfx('tap');
     renderApp();
+    window.scrollTo(0, 0);
   }
 }
 
@@ -3035,7 +3036,7 @@ function bindRoomSwipeGestures(root) {
         if (cardWrap) cardWrap.classList.add('is-swiping');
       } else {
         gestureType = 'page';
-        track.classList.add('dragging');
+        track.classList.add('dragging', 'is-peeking');
       }
     }
 
@@ -3078,7 +3079,7 @@ function bindRoomSwipeGestures(root) {
         playSfx('tap');
       }
     } else if (gestureType === 'page') {
-      track.classList.remove('dragging');
+      track.classList.remove('dragging', 'is-peeking');
       const threshold = velocity > 0.4 ? 32 : 68;
       let nextTab = activeRoomTab;
       if (lastDx < -threshold && activeRoomTab < 2) nextTab = activeRoomTab + 1;
@@ -3088,6 +3089,7 @@ function bindRoomSwipeGestures(root) {
         openSwipeCardId = null;
         playSfx('tap');
         renderApp();
+        window.scrollTo(0, 0);
       } else {
         track.style.transform = `translate3d(-${activeRoomTab * 33.333333}%, 0, 0)`;
       }
