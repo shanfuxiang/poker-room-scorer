@@ -1273,6 +1273,52 @@ export function announceTransferFx(tx, { getSeatName, potId, easterEgg }) {
   }
 }
 
+export function announceUndoFx(tx, { actorName, getSeatName, potId }) {
+  playSfx('undo');
+  const pack = getVoicePack();
+  const actor = actorName || '玩家';
+  const items = tx?.items || [];
+  let detail = '一笔给分';
+  if (items.length === 1 && items[0].fromId !== potId && items[0].toId !== potId) {
+    const from = getSeatName(items[0].fromId);
+    const to = getSeatName(items[0].toId);
+    detail = `${from} 给 ${to} 的 ${items[0].amount} 分`;
+  } else if (items.length > 0 && items.every((x) => x.toId === potId)) {
+    const total = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
+    detail = `下锅底的 ${total} 分`;
+  } else if (items.length > 0 && items.every((x) => x.fromId === potId)) {
+    const total = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
+    detail = `公池锅底的 ${total} 分`;
+  } else if (items.length > 1) {
+    const total = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
+    detail = `共 ${total} 分的记分`;
+  }
+
+  const line = pickPackLine('tx_undo', {
+    jianghu: [
+      `哎呀手滑啦！${actor} 撤回了 ${detail}，积分已退回！`,
+      `不算不算！${actor} 撤回 ${detail}，大家核对一下！`,
+      `时光倒流！${actor} 刚撤回了 ${detail}！`
+    ],
+    roast: [
+      `抓到现行！${actor} 撤回了 ${detail}，大家快盯着点！`,
+      `哟呵，${actor} 反悔啦！刚撤回 ${detail}！`,
+      `裁判快看！${actor} 申请回放，撤回了 ${detail}！`
+    ],
+    drama: [
+      `家人们快看！${actor} 光速撤回了 ${detail}，积分原地回滚！`,
+      `尊嘟假嘟？${actor} 刚撤回了 ${detail}，大家核对一下哦！`,
+      `时空回溯发动！${actor} 撤回了 ${detail}！`
+    ],
+    hype: [
+      `裁判回放介入！${actor} 撤回了 ${detail}，比分已回滚！`,
+      `记录修正！${actor} 撤回 ${detail}，请各位确认最新积分！`
+    ],
+    classic: [`${actor} 撤回了 ${detail}`]
+  }, pack.id);
+  setTimeout(() => speakLine(line), 130);
+}
+
 export function announceInteractFx(ev) {
   const pack = getVoicePack();
 

@@ -654,13 +654,21 @@ app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
     return res.status(403).json({ error: '仅记录人或房主可撤回该笔给分' });
   }
 
+  const actor = room.seats.find((s) => s.id === actorId);
   room.transfers.splice(idx, 1);
   room.updatedAt = Date.now();
   scheduleSave();
 
   const snapshot = buildPublicRoomSnapshot(room);
-  broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
-  res.json({ room: snapshot });
+  broadcastToRoom(room.roomCode, {
+    type: 'transfer_undone',
+    room: snapshot,
+    transfer: tx,
+    actorId,
+    actorName: actor?.name || '房主',
+    handNo: idx + 1
+  });
+  res.json({ room: snapshot, undone: tx });
 });
 
 // Room settings (host can rename/reset/toggle redPositive; any seated player can toggle pot/dealer if host or allow dealer rotation)

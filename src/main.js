@@ -30,6 +30,7 @@ import {
   speakLine,
   previewVoicePack,
   announceTransferFx,
+  announceUndoFx,
   announceInteractFx,
   announceToolFx,
   parseRouletteOutcome
@@ -555,6 +556,32 @@ function connectWs(roomCode) {
         if (tx && tx.items && activeRoomTab === 0) {
           requestAnimationFrame(() => launchScoreChips(tx.items, { potId: POT_ID }));
         }
+      } else if (msg.type === 'transfer_undone' && msg.room) {
+        activeRoom = msg.room;
+        rememberRoom(activeRoom);
+        const tx = msg.transfer;
+        const flashes = {};
+        if (tx && tx.items) {
+          for (const it of tx.items) {
+            flashes[it.fromId] = round2((flashes[it.fromId] || 0) + Number(it.amount || 0));
+            flashes[it.toId] = round2((flashes[it.toId] || 0) - Number(it.amount || 0));
+          }
+          flashDeltas = flashes;
+          setTimeout(() => { flashDeltas = {}; }, 1750);
+        }
+        announceUndoFx(tx, { actorName: msg.actorName, getSeatName, potId: POT_ID });
+        const items = tx?.items || [];
+        let undoDesc = '一笔给分';
+        if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+          undoDesc = `${getSeatName(items[0].fromId)} → ${getSeatName(items[0].toId)} ${items[0].amount}分`;
+        } else if (items.length > 0) {
+          const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
+          undoDesc = `共 ${tot}分`;
+        }
+        const handPrefix = msg.handNo ? `#${msg.handNo} ` : '';
+        shootDanmaku('↩️', `${msg.actorName || '玩家'} 撤回了 ${handPrefix}${undoDesc}`, { highlight: true });
+        chartInspectStep = null;
+        renderApp();
       } else if (msg.type === 'presence' && activeRoom) {
         activeRoom.onlineIds = msg.onlineIds || [];
         renderApp();
@@ -1132,17 +1159,83 @@ async function reorderSeats(orderIds) {
   }
 }
 
-async function undoTransfer(txId) {
+function undoTransfer(txId, onDone) {
   if (!activeRoom || !txId) return;
-  try {
-    await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers/${encodeURIComponent(txId)}?actorId=${encodeURIComponent(profile.id)}`, {
-      method: 'DELETE'
-    });
-    playChime('undo');
-    showToast('已撤回该笔记录');
-  } catch (err) {
-    showToast(err.message || '撤回失败');
-  }
+  const transfers = getTransfers();
+  const idx = transfers.findIndex((t) => t.id === txId);
+  const tx = idx >= 0 ? transfers[idx] : null;
+  if (!tx) { showToast('该笔记录已不存在'); return; }
+  playSfx('tap');
+
+  const itemsHtml = (tx.items || []).map((it) => {
+    const fp = getSeat(it.fromId);
+    const tp = getSeat(it.toId);
+    return `
+      <div class="flex items-center justify-between gap-2 text-xs sm:text-sm">
+        <div class="flex items-center gap-1.5 min-w-0">
+          ${fp ? `<span class="w-5 h-5 rounded-md overflow-hidden shrink-0 inline-block">${getAvatarSvg(fp.avatar)}</span>` : it.fromId === POT_ID ? '<span>🪙</span>' : ''}
+          <strong class="truncate">${escapeHtml(getSeatName(it.fromId))}</strong>
+          <span class="text-xs" style="color: var(--ink-muted)">→</span>
+          ${tp ? `<span class="w-5 h-5 rounded-md overflow-hidden shrink-0 inline-block">${getAvatarSvg(tp.avatar)}</span>` : it.toId === POT_ID ? '<span>🪙</span>' : ''}
+          <strong class="truncate">${escapeHtml(getSeatName(it.toId))}</strong>
+        </div>
+        <span class="font-extrabold num shrink-0" style="color:${scoreColor(it.amount)}">${it.amount} 分</span>
+      </div>
+    `;
+  }).join('');
+
+  openSheet(
+    '确认撤回这笔记录？',
+    `
+      <div class="space-y-3">
+        <div class="p-3.5 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: color-mix(in srgb, var(--pos-red) 35%, var(--border-soft))">
+          <div class="flex items-center justify-between gap-2 text-xs" style="color: var(--ink-muted)">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded-md font-bold num" style="background: var(--surface); color: var(--ink)">#${idx + 1}</span>
+              <span class="num">${formatTime(tx.createdAt)}</span>
+              ${tx.tag ? `<span class="px-2 py-0.5 rounded-full font-semibold" style="background: var(--brand-soft); color: var(--brand)">${escapeHtml(tx.tag)}</span>` : ''}
+            </div>
+            <span>待撤回</span>
+          </div>
+          <div class="space-y-1.5">${itemsHtml}</div>
+        </div>
+        <div class="text-xs leading-relaxed px-1" style="color: var(--ink-muted)">
+          撤回后全桌积分将实时回退，并同步发送弹幕与语音播报提醒所有牌友。
+        </div>
+      </div>
+    `,
+    `
+      <button type="button" id="btn-undo-cancel" class="btn-press px-4 py-2.5 rounded-xl text-xs font-bold border" style="border-color: var(--border-soft); background: var(--surface); color: var(--ink)">取消</button>
+      <button type="button" id="btn-undo-confirm" class="btn-press flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white" style="background: var(--pos-red)">确认撤回</button>
+    `
+  );
+
+  document.getElementById('btn-undo-cancel').addEventListener('click', () => {
+    playSfx('tap');
+    closeSheet();
+  });
+
+  const confirmBtn = document.getElementById('btn-undo-confirm');
+  let undoing = false;
+  confirmBtn.addEventListener('click', async () => {
+    if (undoing) return;
+    undoing = true;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = '撤回中…';
+    try {
+      await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers/${encodeURIComponent(txId)}?actorId=${encodeURIComponent(profile.id)}`, {
+        method: 'DELETE'
+      });
+      closeSheet();
+      showToast('已撤回该笔记录');
+      if (typeof onDone === 'function') onDone();
+    } catch (err) {
+      undoing = false;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '确认撤回';
+      showToast(err.message || '撤回失败');
+    }
+  });
 }
 
 async function sendInteract(payload) {
@@ -4652,7 +4745,7 @@ function openDetailsSheet(initialTab) {
       b.addEventListener('click', () => { filterSeatId = b.dataset.fp; playChime('tap'); renderDetails(); });
     });
     document.querySelectorAll('.btn-del-tx').forEach((b) => {
-      b.addEventListener('click', async () => { await undoTransfer(b.dataset.delTx); setTimeout(() => renderDetails(), 220); });
+      b.addEventListener('click', () => undoTransfer(b.dataset.delTx, () => setTimeout(() => renderDetails(), 220)));
     });
     const csvBtn = document.getElementById('btn-export-csv');
     if (csvBtn) csvBtn.addEventListener('click', exportCSV);
