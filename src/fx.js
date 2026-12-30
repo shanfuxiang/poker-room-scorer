@@ -60,7 +60,9 @@ export function shootDanmaku(emoji, text, { highlight = false } = {}) {
     ],
     { duration, easing: 'linear', fill: 'forwards' }
   );
-  anim.onfinish = () => el.remove();
+  const cleanup = () => el.remove();
+  anim.onfinish = cleanup;
+  setTimeout(cleanup, duration + 600);
 }
 
 // ============================================================
@@ -421,7 +423,9 @@ export function launchScoreChips(items, { potId = '__POT__' } = {}) {
         ],
         { duration: dur, delay, easing: 'cubic-bezier(0.22, 0.8, 0.36, 1)', fill: 'forwards' }
       );
-      anim.onfinish = () => chip.remove();
+      const chipDone = () => chip.remove();
+      anim.onfinish = chipDone;
+      setTimeout(chipDone, delay + dur + 500);
     }
   });
 }
@@ -520,6 +524,13 @@ export function showSeatBubble(seatId, emoji, text) {
     { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
   );
 
+  const removeBubble = () => {
+    bubble.remove();
+    if (activeSeatBubbles.get(key)?.el === bubble) {
+      activeSeatBubbles.delete(key);
+    }
+  };
+
   const timer = setTimeout(() => {
     const out = bubble.animate(
       [
@@ -528,12 +539,8 @@ export function showSeatBubble(seatId, emoji, text) {
       ],
       { duration: 260, easing: 'ease-in', fill: 'forwards' }
     );
-    out.onfinish = () => {
-      bubble.remove();
-      if (activeSeatBubbles.get(key)?.el === bubble) {
-        activeSeatBubbles.delete(key);
-      }
-    };
+    out.onfinish = removeBubble;
+    setTimeout(removeBubble, 400);
   }, 3000);
 
   activeSeatBubbles.set(key, { el: bubble, timer });

@@ -1103,7 +1103,7 @@ async function submitTransfer(items, tag) {
     if (txId) {
       showToast(summary, {
         actionLabel: '撤回',
-        duration: 4200,
+        duration: 3500,
         onAction: () => undoTransfer(txId)
       });
     }
@@ -1214,7 +1214,7 @@ function ensureOverlayDom() {
         <div id="sheet-footer" class="hidden px-4 py-3 border-t flex items-center justify-end gap-2 shrink-0" style="border-color: var(--border-soft); background: var(--surface-subtle)"></div>
       </div>
     </div>
-    <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap" style="background: var(--ink); color: var(--surface)"></div>
+    <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap items-center gap-2.5 cursor-pointer" style="display: none; background: var(--ink); color: var(--surface)"></div>
   `;
   document.body.appendChild(wrap);
   const sheetEl = document.getElementById('sheet');
@@ -1222,6 +1222,7 @@ function ensureOverlayDom() {
   document.getElementById('overlay').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeSheet();
   });
+  document.getElementById('toast').addEventListener('click', hideToast);
 
   // Native right-swipe (iOS/WeChat back) & down-swipe to dismiss bottom sheet
   let sStartX = 0, sStartY = 0, sMode = null, sMoved = 0;
@@ -1271,6 +1272,16 @@ function ensureOverlayDom() {
   }, { passive: true });
 }
 
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.style.display = 'none';
+  el.classList.add('hidden');
+  el.classList.remove('inline-flex');
+}
+
 function showToast(msg, opts = {}) {
   ensureOverlayDom();
   const el = document.getElementById('toast');
@@ -1279,22 +1290,22 @@ function showToast(msg, opts = {}) {
   span.textContent = msg;
   el.appendChild(span);
   if (opts?.actionLabel && typeof opts.onAction === 'function') {
-    el.classList.add('inline-flex', 'items-center', 'gap-2.5');
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = opts.actionLabel;
     btn.className = 'px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-400 text-slate-950 active:scale-95 transition-transform';
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      el.classList.add('hidden');
-      clearTimeout(toastTimer);
+      hideToast();
       opts.onAction();
     });
     el.appendChild(btn);
   }
   el.classList.remove('hidden');
+  el.style.display = 'inline-flex';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), opts?.duration || 2400);
+  const ms = Math.max(1200, Math.min(5000, Number(opts?.duration) || 2400));
+  toastTimer = setTimeout(hideToast, ms);
 }
 
 let activeSheetCleanup = null;

@@ -327,6 +327,9 @@ body {
 }
 .switch-track.on .switch-thumb { transform: translateX(18px); }
 
+/* Guarantee .hidden always hides regardless of flex/inline-flex utilities */
+.hidden { display: none !important; }
+
 /* Floating Score Delta & Score Pop */
 @keyframes deltaFloat {
   0% { opacity: 0; transform: translate(-50%, 10px) scale(0.82); }
