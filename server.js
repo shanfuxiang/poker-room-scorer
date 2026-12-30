@@ -650,8 +650,10 @@ app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   if (idx === -1) return res.status(404).json({ error: '记录不存在或已撤回' });
 
   const tx = room.transfers[idx];
-  if (tx.createdBy !== actorId && room.hostId !== actorId) {
-    return res.status(403).json({ error: '仅记录人或房主可撤回该笔给分' });
+  const items = Array.isArray(tx.items) ? tx.items : [];
+  const isSelfGiven = tx.createdBy === actorId && items.length > 0 && items.every((it) => it.fromId === actorId);
+  if (!isSelfGiven) {
+    return res.status(403).json({ error: '只能撤回自己给出的分值记录' });
   }
 
   const actor = room.seats.find((s) => s.id === actorId);

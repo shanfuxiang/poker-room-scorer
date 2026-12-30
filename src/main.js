@@ -1128,11 +1128,15 @@ async function submitTransfer(items, tag) {
       summary = `已记 ${items.length} 笔（共 ${tot} 分）`;
     }
     if (txId) {
-      showToast(summary, {
-        actionLabel: '撤回',
-        duration: 3500,
-        onAction: () => undoTransfer(txId)
-      });
+      if (canUndoTransfer(res.transfer)) {
+        showToast(summary, {
+          actionLabel: '撤回',
+          duration: 3500,
+          onAction: () => undoTransfer(txId)
+        });
+      } else {
+        showToast(summary, { duration: 2400 });
+      }
     }
     return true;
   } catch (err) {
@@ -1159,12 +1163,19 @@ async function reorderSeats(orderIds) {
   }
 }
 
+function canUndoTransfer(tx) {
+  if (!tx || tx.createdBy !== profile.id) return false;
+  const items = Array.isArray(tx.items) ? tx.items : [];
+  return items.length > 0 && items.every((it) => it.fromId === profile.id);
+}
+
 function undoTransfer(txId, onDone) {
   if (!activeRoom || !txId) return;
   const transfers = getTransfers();
   const idx = transfers.findIndex((t) => t.id === txId);
   const tx = idx >= 0 ? transfers[idx] : null;
   if (!tx) { showToast('该笔记录已不存在'); return; }
+  if (!canUndoTransfer(tx)) { showToast('只能撤回自己给出的分值记录'); return; }
   playSfx('tap');
 
   const itemsHtml = (tx.items || []).map((it) => {
@@ -2008,7 +2019,7 @@ function renderRoomView(root) {
   const totalSum = round2(seats.reduce((sum, s) => sum + (metrics[s.id]?.score || 0), 0) + potBalance);
   const balanced = Math.abs(totalSum) < 0.01;
   const lastTx = transfers.length ? transfers[transfers.length - 1] : null;
-  const canUndoLast = Boolean(lastTx && (lastTx.createdBy === profile.id || isHost()));
+  const canUndoLast = canUndoTransfer(lastTx);
 
   root.innerHTML = `
     <div class="phone-shell min-h-[100dvh] sm:min-h-0 flex flex-col max-w-[460px] mx-auto sm:rounded-[30px] sm:border overflow-hidden" style="border-color: var(--border-soft)">
@@ -2934,7 +2945,7 @@ function buildInlineLedgerHtml() {
       ${filtered.length === 0
         ? `<div class="text-center py-10 text-xs" style="color: var(--ink-muted)">暂无给分流水 · 右滑即可返回牌桌</div>`
         : `<div class="space-y-2">${filtered.map(({ tx, idx }) => {
-            const canDel = tx.createdBy === profile.id || isHost();
+            const canDel = canUndoTransfer(tx);
             const validIds = new Set([...seats.map((s) => s.id), POT_ID]);
             const canReplay = Array.isArray(tx.items) && tx.items.length > 0 && tx.items.every((it) => validIds.has(it.fromId) && validIds.has(it.toId));
             return `
@@ -4669,7 +4680,7 @@ function openDetailsSheet(initialTab) {
           ${filtered.length === 0
             ? `<div class="text-center py-10 text-xs" style="color: var(--ink-muted)">暂无给分记录</div>`
             : `<div class="space-y-2">${filtered.map(({ tx, idx }) => {
-                const canDel = tx.createdBy === profile.id || isHost();
+                const canDel = canUndoTransfer(tx);
                 return `
                   <div class="p-3 rounded-2xl border space-y-2" style="background: var(--surface-subtle); border-color: var(--border-soft)">
                     <div class="flex items-center justify-between gap-2 text-xs" style="color: var(--ink-muted)">
