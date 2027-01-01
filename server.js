@@ -820,11 +820,19 @@ app.get('/api/qr', async (req, res) => {
 // Real-time 5-pack Studio Neural Mandarin TTS MP3 endpoint (Microsoft Edge Neural TTS + Baidu fallback + LRU cache)
 const EDGE_TTS_BIN = process.env.EDGE_TTS_BIN || '/opt/poker-room/tts-venv/bin/edge-tts';
 const TTS_PACK_VOICES = {
-  jianghu: { voice: 'zh-CN-YunxiNeural', rate: '+6%', pitch: '' },
-  roast: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '+4Hz' },
-  drama: { voice: 'zh-CN-liaoning-XiaobeiNeural', rate: '+6%', pitch: '' },
+  jianghu: { voice: 'zh-CN-YunxiNeural', rate: '+8%', pitch: '' },
+  roast: { voice: 'zh-CN-YunxiNeural', rate: '+12%', pitch: '+6Hz' },
+  drama: { voice: 'zh-CN-YunxiaNeural', rate: '+8%', pitch: '+3Hz' },
   hype: { voice: 'zh-CN-YunjianNeural', rate: '+10%', pitch: '-4Hz' },
-  classic: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
+  classic: { voice: 'zh-CN-YunyangNeural', rate: '+8%', pitch: '' }
+};
+const TTS_TIMBRE_VOICES = {
+  yunxi: { voice: 'zh-CN-YunxiNeural', rate: '+8%', pitch: '' },
+  yunjian: { voice: 'zh-CN-YunjianNeural', rate: '+10%', pitch: '-3Hz' },
+  yunyang: { voice: 'zh-CN-YunyangNeural', rate: '+8%', pitch: '' },
+  yunxia: { voice: 'zh-CN-YunxiaNeural', rate: '+8%', pitch: '+3Hz' },
+  xiaobei: { voice: 'zh-CN-liaoning-XiaobeiNeural', rate: '+6%', pitch: '' },
+  xiaoxiao: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
 };
 const TTS_PREWARM_SAMPLES = [
   { pack: 'jianghu', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
@@ -845,7 +853,7 @@ function synthesizeEdgeTts(text, packCfg) {
     const args = ['--voice', packCfg.voice, `--rate=${packCfg.rate}`];
     if (packCfg.pitch) args.push(`--pitch=${packCfg.pitch}`);
     args.push('--text', text, '--write-media', tmpFile);
-    execFile(EDGE_TTS_BIN, args, { timeout: 7000, maxBuffer: 256 * 1024 }, (err) => {
+    execFile(EDGE_TTS_BIN, args, { timeout: 7500, maxBuffer: 256 * 1024 }, (err) => {
       if (err) {
         fs.promises.unlink(tmpFile).catch(() => {});
         return reject(err);
@@ -879,9 +887,11 @@ async function synthesizeBaiduTts(text, spd) {
   return buf;
 }
 
-async function generateTtsAudio(raw, packId, spd) {
-  const packKey = TTS_PACK_VOICES[packId] ? packId : 'classic';
-  const cacheKey = `${packKey}:${raw}`;
+async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
+  const timbreKey = TTS_TIMBRE_VOICES[voiceOverride] ? voiceOverride : '';
+  const packKey = TTS_PACK_VOICES[packId] ? packId : 'jianghu';
+  const cfg = timbreKey ? TTS_TIMBRE_VOICES[timbreKey] : TTS_PACK_VOICES[packKey];
+  const cacheKey = `${timbreKey || packKey}:${raw}`;
   const cached = ttsAudioCache.get(cacheKey);
   if (cached) return cached;
 
@@ -891,16 +901,16 @@ async function generateTtsAudio(raw, packId, spd) {
 
   const work = (async () => {
     let buf = null;
-    let engine = 'edge-neural';
+    let engine = `edge:${cfg.voice}`;
     try {
-      buf = await synthesizeEdgeTts(raw, TTS_PACK_VOICES[packKey]);
+      buf = await synthesizeEdgeTts(raw, cfg);
     } catch (edgeErr) {
-      console.warn(`Edge TTS fallback (${packKey}):`, edgeErr.message);
+      console.warn(`Edge TTS fallback (${timbreKey || packKey}):`, edgeErr.message);
       engine = 'baidu-fallback';
       buf = await synthesizeBaiduTts(raw, spd);
     }
     const entry = { buf, engine };
-    if (ttsAudioCache.size >= 320) {
+    if (ttsAudioCache.size >= 360) {
       const oldestKey = ttsAudioCache.keys().next().value;
       if (oldestKey) ttsAudioCache.delete(oldestKey);
     }
@@ -924,15 +934,16 @@ app.get('/api/tts', async (req, res) => {
     .slice(0, 100);
   if (!raw) return res.status(400).json({ error: 'empty_text' });
 
-  const packId = String(req.query.pack || 'classic').trim().toLowerCase();
+  const packId = String(req.query.pack || 'jianghu').trim().toLowerCase();
+  const voiceOverride = String(req.query.voice || '').trim().toLowerCase();
   const spd = Math.max(3, Math.min(7, Math.round(Number(req.query.spd) || 5)));
 
   try {
-    const { buf, engine } = await generateTtsAudio(raw, packId, spd);
+    const { buf, engine } = await generateTtsAudio(raw, packId, spd, voiceOverride);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', String(buf.length));
     res.setHeader('X-TTS-Engine', engine);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     res.end(buf);
   } catch (err) {
     console.warn('TTS error:', err.message);
@@ -1614,8 +1625,10 @@ app.get('*', (_req, res) => {
 // ============================================================
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('error', (err) => console.warn('WSS error:', err?.message || err));
 
 wss.on('connection', (ws, req) => {
+  ws.on('error', () => {});
   let roomCode = '';
   let playerId = '';
   try {

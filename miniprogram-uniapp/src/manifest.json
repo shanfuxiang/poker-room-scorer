@@ -2,8 +2,8 @@
   "name": "熊猫牌桌记分",
   "appid": "__UNI__POKER_SCORER",
   "description": "多人实时联机桌游扑克记分工具",
-  "versionName": "1.2.1",
-  "versionCode": "121",
+  "versionName": "1.2.2",
+  "versionCode": "122",
   "transformPx": false,
   "mp-weixin": {
     "appid": "wx5a278f2d6c4dd70b",

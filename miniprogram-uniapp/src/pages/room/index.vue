@@ -509,6 +509,21 @@
             <switch :checked="soundEnabled && ttsEnabled" color="#3235b8" @change="onToggleTts($event.detail.value)" />
           </view>
 
+          <view class="timbre-section">
+            <text class="sub-label">🎙️ 播报音色（点一下立刻试听切换）：</text>
+            <view class="timbre-row">
+              <view
+                v-for="tb in VOICE_TIMBRES"
+                :key="tb.id"
+                class="tag-chip"
+                :class="{ active: voiceTimbreId === tb.id }"
+                @tap="setVoiceTimbre(tb.id)"
+              >
+                <text>{{ tb.label }}</text>
+              </view>
+            </view>
+          </view>
+
           <view class="voice-list">
             <view
               v-for="vp in VOICE_PACKS"
@@ -889,12 +904,15 @@ import { currentTheme, cycleTheme } from '../../utils/theme';
 import { computePlayerTitles } from '../../utils/titles';
 import {
   VOICE_PACKS,
+  VOICE_TIMBRES,
   soundEnabled,
   ttsEnabled,
   voicePackId,
+  voiceTimbreId,
   setSoundEnabled,
   setTtsEnabled,
   setVoicePack,
+  setVoiceTimbre,
   previewVoicePack,
   playSfx,
   announceTransfer,
@@ -2969,6 +2987,8 @@ function openPoster() {
 
 .voice-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
 .vt-left { flex: 1; min-width: 0; }
+.timbre-section { margin: 6rpx 0 18rpx; }
+.timbre-row { display: flex; flex-wrap: wrap; gap: 10rpx; }
 .voice-list { display: flex; flex-direction: column; gap: 14rpx; }
 .voice-card { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 3rpx solid var(--border-soft); }
 .voice-card.active { border-color: var(--brand); background: var(--brand-soft); }
