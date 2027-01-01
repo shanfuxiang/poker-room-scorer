@@ -79,6 +79,7 @@ function normalizePayParams(wapReq) {
 export function createPaymentEngine({ dataDir, wechatAppId, publicBaseUrl }) {
   const openidFile = path.join(dataDir, 'wx_openids.json');
   const sqbTerminalFile = path.join(dataDir, 'sqb_terminal.json');
+  const sqbPublicKeyFile = path.join(dataDir, 'sqb_public.pem');
   const ordersFile = path.join(dataDir, 'orders.json');
 
   // Environment-driven hot configuration (A + B dual engine)
@@ -87,9 +88,16 @@ export function createPaymentEngine({ dataDir, wechatAppId, publicBaseUrl }) {
   const SQB_VENDOR_KEY = String(process.env.SQB_VENDOR_KEY || '').trim();
   const SQB_APP_ID = String(process.env.SQB_APP_ID || '').trim();
   const SQB_ACTIVATE_CODE = String(process.env.SQB_ACTIVATE_CODE || '').trim();
-  const SQB_DEVICE_ID = String(process.env.SQB_DEVICE_ID || 'POKER_MINIAPP_PROD_01').trim();
+  const SQB_DEVICE_ID = String(process.env.SQB_DEVICE_ID || 'PandaPoker_MiniApp_2026092901').trim();
   const SQB_OPERATOR = String(process.env.SQB_OPERATOR || 'MINIAPP').trim();
-  const SQB_PUBLIC_KEY = String(process.env.SQB_PUBLIC_KEY || '').replace(/\\n/g, '\n').trim();
+  let SQB_PUBLIC_KEY = String(process.env.SQB_PUBLIC_KEY || '').replace(/\\n/g, '\n').trim();
+  if (!SQB_PUBLIC_KEY) {
+    try {
+      if (fs.existsSync(sqbPublicKeyFile)) {
+        SQB_PUBLIC_KEY = fs.readFileSync(sqbPublicKeyFile, 'utf8').trim();
+      }
+    } catch (_) {}
+  }
 
   const WX_AD_BANNER_UNIT_ID = String(process.env.WX_AD_BANNER_UNIT_ID || '').trim();
   const WX_AD_REWARDED_UNIT_ID = String(process.env.WX_AD_REWARDED_UNIT_ID || '').trim();
