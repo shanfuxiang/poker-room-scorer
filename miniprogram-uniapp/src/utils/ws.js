@@ -100,7 +100,7 @@ export class RoomSocket {
           this.callbacks.onMessage?.({ type: 'room_state', room: res.room });
         }
       } catch (_) {}
-    }, 5500);
+    }, 2500);
   }
 
   cleanupTask() {

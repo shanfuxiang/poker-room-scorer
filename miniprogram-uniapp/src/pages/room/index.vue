@@ -360,7 +360,7 @@
                 </view>
               </view>
               <view class="vq-more-row" @tap="showAllQuickTaunts = !showAllQuickTaunts">
-                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }}</text>
+                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }} · v1.3.6</text>
               </view>
             </view>
 
@@ -1758,7 +1758,7 @@ function pushFlyingDanmaku({ actorName = '牌友', avatar = '', emoji = '💬', 
   flyingDanmaku.value = [...flyingDanmaku.value.slice(-8), item];
   setTimeout(() => {
     flyingDanmaku.value = flyingDanmaku.value.filter((x) => x.uid !== uid);
-  }, 5400);
+  }, 4800);
 }
 
 function applyInteractEvent(ev) {
@@ -2555,86 +2555,189 @@ async function runTool(action, extra = {}) {
   }
 }
 
+function makeClientEventId() {
+  return 'ev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+}
+
+function getLocalActor() {
+  return {
+    actorId: myId.value,
+    actorName: selfSeat.value?.name || authState.profile?.name || '我',
+    actorAvatar: selfSeat.value?.avatar || authState.profile?.avatar || ''
+  };
+}
+
+const localPokeCombos = new Map();
+let lastQuickTauntAt = 0;
+
 async function sendRandomTaunt() {
   const wild = pickRandomWildLine();
   if (!wild) return;
+  const now = Date.now();
+  if (now - lastQuickTauntAt < 260) return;
+  lastQuickTauntAt = now;
+
+  const clientEventId = makeClientEventId();
+  const actor = getLocalActor();
+  // 0ms optimistic local voice + flying danmaku (no waiting on WS or HTTP)
+  applyInteractEvent({
+    id: clientEventId,
+    kind: 'taunt',
+    voiceKey: 'wild',
+    sfx: wild.sfx || 'fanfare',
+    combo: 1,
+    emoji: wild.emoji || '🎲',
+    text: wild.text,
+    ...actor
+  });
+  if (!soundEnabled.value || !ttsEnabled.value) {
+    uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
+  }
   try {
-    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
+      clientEventId,
       kind: 'taunt',
       emoji: wild.emoji || '🎲',
       text: wild.text,
       voiceKey: 'wild',
       sfx: wild.sfx || 'fanfare'
     });
-    if (res?.event) applyInteractEvent(res.event);
-    if (!soundEnabled.value || !ttsEnabled.value) {
-      uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
-    }
   } catch (err) {
-    uni.showToast({ title: err.message || '发送失败', icon: 'none' });
+    // Local playback already succeeded; surface only non-cooldown errors
+    if (err?.message && !String(err.message).includes('手速太快')) {
+      console.warn('[sendRandomTaunt sync failed]', err.message);
+    }
   }
 }
 
 let activeTauntTimer = null;
 async function sendTaunt(t) {
+  if (!t) return;
+  const now = Date.now();
+  if (now - lastQuickTauntAt < 260) return;
+  lastQuickTauntAt = now;
+
   activeTauntKey.value = t.key;
   if (activeTauntTimer) clearTimeout(activeTauntTimer);
   activeTauntTimer = setTimeout(() => {
     activeTauntKey.value = '';
   }, 700);
+
+  const clientEventId = makeClientEventId();
+  const actor = getLocalActor();
+  // 0ms optimistic local voice + flying danmaku (zero WS/HTTP latency)
+  applyInteractEvent({
+    id: clientEventId,
+    kind: 'taunt',
+    voiceKey: t.key,
+    sfx: t.sfx || '',
+    combo: 1,
+    emoji: t.emoji,
+    text: t.label,
+    ...actor
+  });
+  if (!soundEnabled.value || !ttsEnabled.value) {
+    uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
+  }
   try {
-    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
+      clientEventId,
       kind: 'taunt',
       emoji: t.emoji,
       text: t.label,
       voiceKey: t.key,
       sfx: t.sfx || ''
     });
-    if (res?.event) applyInteractEvent(res.event);
-    if (!soundEnabled.value || !ttsEnabled.value) {
-      uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
-    }
   } catch (err) {
-    uni.showToast({ title: err.message || '发送失败', icon: 'none' });
+    if (err?.message && !String(err.message).includes('手速太快')) {
+      console.warn('[sendTaunt sync failed]', err.message);
+    }
   }
 }
 
 async function sendPoke(target, pr) {
   profileSeat.value = null;
+  if (!target || !pr) return;
+  const now = Date.now();
+  const cKey = `${target.id}:${pr.id}`;
+  const prev = localPokeCombos.get(cKey);
+  const combo = prev && now - prev.ts < 3200 ? Math.min(99, prev.count + 1) : 1;
+  localPokeCombos.set(cKey, { count: combo, ts: now });
+
+  const clientEventId = makeClientEventId();
+  const actor = getLocalActor();
+  applyInteractEvent({
+    id: clientEventId,
+    kind: 'poke',
+    propType: pr.id,
+    targetId: target.id,
+    targetName: target.name,
+    combo,
+    emoji: pr.emoji,
+    text: pr.label,
+    ...actor
+  });
+  if (!soundEnabled.value || !ttsEnabled.value) {
+    uni.showToast({ title: '已发道具弹幕（点顶部🔊可开启语音）', icon: 'none' });
+  }
   try {
-    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
+      clientEventId,
       kind: 'poke',
       propType: pr.id,
       targetId: target.id,
       emoji: pr.emoji,
       text: pr.label
     });
-    if (res?.event) applyInteractEvent(res.event);
   } catch (err) {
-    uni.showToast({ title: err.message || '互动失败', icon: 'none' });
+    if (err?.message && !String(err.message).includes('手速太快')) {
+      console.warn('[sendPoke sync failed]', err.message);
+    }
   }
 }
 
+let lastTakeoverAt = 0;
 async function sendTakeover(ef) {
+  if (!ef) return;
   if (ef.premium && !hasFeatureUnlock('takeover', room.value)) {
     const ok = await requestFeatureUnlock('takeover', ef.name, room.value);
     if (!ok) return;
   }
+  const now = Date.now();
+  if (now - lastTakeoverAt < 1500) {
+    uni.showToast({ title: '霸屏冷却中，稍等 1 秒再放~', icon: 'none' });
+    return;
+  }
+  lastTakeoverAt = now;
   showFunModal.value = false;
+
+  const clientEventId = makeClientEventId();
+  const actor = getLocalActor();
+  applyInteractEvent({
+    id: clientEventId,
+    kind: 'takeover',
+    takeoverType: ef.id,
+    combo: 1,
+    emoji: ef.emoji,
+    text: `${ef.name}！`,
+    ...actor
+  });
   try {
-    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
+      clientEventId,
       kind: 'takeover',
       takeoverType: ef.id,
       emoji: ef.emoji,
       text: `${ef.name}！`
     });
-    if (res?.event) applyInteractEvent(res.event);
   } catch (err) {
-    uni.showToast({ title: err.message || '释放失败', icon: 'none' });
+    if (err?.message) {
+      console.warn('[sendTakeover sync failed]', err.message);
+    }
   }
 }
 
@@ -2993,13 +3096,16 @@ function openPoster() {
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
+  max-width: 90vw;
   padding: 12rpx 28rpx;
   border-radius: 999rpx;
   background: rgba(15, 23, 42, 0.9);
   color: #ffffff;
   font-size: 23rpx;
   font-weight: 700;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
   box-shadow: 0 12rpx 28rpx rgba(15, 23, 42, 0.35);
 }
 
@@ -4110,14 +4216,14 @@ function openPoster() {
 /* MULTI-TRACK FLYING VOICE DANMAKU MARQUEE */
 @keyframes flyAcross {
   0% {
-    transform: translate3d(100vw, 0, 0);
+    transform: translate3d(750rpx, 0, 0);
     opacity: 0.96;
   }
   92% {
     opacity: 0.98;
   }
   100% {
-    transform: translate3d(-120%, 0, 0);
+    transform: translate3d(-115%, 0, 0);
     opacity: 0.25;
   }
 }
@@ -4146,7 +4252,7 @@ function openPoster() {
   box-shadow: 0 10rpx 26rpx -8rpx rgba(15, 23, 42, 0.45);
   white-space: nowrap;
   will-change: transform;
-  animation: flyAcross 5.2s linear forwards;
+  animation: flyAcross 4.6s linear forwards;
 }
 
 .fly-dm-item.tone-wild {

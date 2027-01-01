@@ -2414,8 +2414,9 @@ app.post('/api/rooms/:code/interact', (req, res) => {
     interactCombos.set(comboKey, { count: combo, ts: now });
   }
 
+  const clientEventId = cleanStr(req.body?.clientEventId, 48);
   const event = {
-    id: 'ev_' + now + '_' + Math.random().toString(36).slice(2, 5),
+    id: clientEventId || ('ev_' + now + '_' + Math.random().toString(36).slice(2, 5)),
     kind,
     propType,
     takeoverType,
@@ -2432,6 +2433,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
     ts: now
   };
 
+  console.log(`[INTERACT] room=${room.roomCode} kind=${kind} key=${voiceKey || propType || takeoverType} actor=${actor.name}`);
   recordRecentEvent(room.roomCode, event);
   broadcastToRoom(room.roomCode, { type: 'table_interact', event });
   res.json({ ok: true, event });
