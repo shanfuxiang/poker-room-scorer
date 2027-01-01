@@ -7,7 +7,7 @@ const PACK_KEY = 'poker_mp_voice_pack_v1';
 const TIMBRE_KEY = 'poker_mp_voice_timbre_v3';
 
 export const VOICE_TIMBRES = [
-  { id: 'apple', label: '🍎 苹果搞怪男声' },
+  { id: 'apple', label: '✨ 经典婷婷原声' },
   { id: 'auto', label: '🎭 随风格男声' },
   { id: 'yunxi', label: '👨 阳光男·云希' },
   { id: 'yunjian', label: '🔥 热血男·云健' },
@@ -22,7 +22,7 @@ export const VOICE_PACKS = [
     id: 'jianghu',
     emoji: '🀄',
     name: '牌室江湖腔',
-    badge: '阳光男声',
+    badge: '招牌江湖',
     desc: '幽默接地气，海量牌桌金句不重样',
     spd: 5,
     samples: [
@@ -36,7 +36,7 @@ export const VOICE_PACKS = [
     id: 'roast',
     emoji: '😏',
     name: '损友互怼腔',
-    badge: '快嘴男声',
+    badge: '爆笑互怼',
     desc: '朋友局专用，阴阳怪气爆笑吐槽',
     spd: 5,
     samples: [
@@ -50,7 +50,7 @@ export const VOICE_PACKS = [
     id: 'drama',
     emoji: '🎭',
     name: '热梗戏精腔',
-    badge: '戏精少年',
+    badge: '全网热梗',
     desc: '全网爆梗发疯文学，情绪价值直接拉满',
     spd: 6,
     samples: [
@@ -64,7 +64,7 @@ export const VOICE_PACKS = [
     id: 'hype',
     emoji: '🎙️',
     name: '牌王解说腔',
-    badge: '热血男解说',
+    badge: '电竞高燃',
     desc: '气场全开，电竞级高燃播报',
     spd: 6,
     samples: [
@@ -78,7 +78,7 @@ export const VOICE_PACKS = [
     id: 'classic',
     emoji: '📢',
     name: '简洁报分腔',
-    badge: '磁性男播音',
+    badge: '干脆利落',
     desc: '干脆利落只报分，不废话',
     spd: 6,
     samples: [
