@@ -785,11 +785,42 @@ app.get('/api/profiles/:playerId', (req, res) => {
   res.json({ profile: p });
 });
 
+function syncProfileToActiveRooms(playerId, name, avatar, skipRoomCode = '') {
+  if (!playerId) return;
+  const cleanName = cleanStr(name, 16);
+  const cleanAvatar = cleanStr(avatar, 80);
+  if (!cleanName && !cleanAvatar) return;
+  let anyChanged = false;
+  for (const room of rooms.values()) {
+    if (skipRoomCode && room.roomCode === skipRoomCode) continue;
+    const seat = (room.seats || []).find((s) => s.id === playerId && !s.isVirtual);
+    if (!seat) continue;
+    let changed = false;
+    if (cleanName && seat.name !== cleanName) {
+      seat.name = cleanName;
+      changed = true;
+    }
+    if (cleanAvatar && seat.avatar !== cleanAvatar) {
+      seat.avatar = cleanAvatar;
+      changed = true;
+    }
+    if (changed) {
+      room.updatedAt = Date.now();
+      anyChanged = true;
+      broadcastToRoom(room.roomCode, { type: 'room_state', room: buildPublicRoomSnapshot(room) });
+    }
+  }
+  if (anyChanged) scheduleSave();
+}
+
 app.put('/api/profiles/:playerId', (req, res) => {
   const authed = getAuthedPlayerId(req);
   const id = authed || cleanStr(req.params.playerId, 64);
   if (!id) return res.status(400).json({ error: 'invalid_id' });
   const saved = upsertProfile(id, req.body?.name, req.body?.avatar);
+  if (saved) {
+    syncProfileToActiveRooms(id, saved.name, saved.avatar);
+  }
   res.json({ profile: saved });
 });
 
@@ -1539,6 +1570,24 @@ app.post('/api/rooms/:code/join', (req, res) => {
       room.updatedAt = Date.now();
       scheduleSave();
     }
+  } else {
+    const savedProfile = profiles.get(playerId);
+    const nextName = cleanStr(req.body?.playerName, 16) || cleanStr(savedProfile?.name, 16);
+    const nextAvatar = cleanStr(req.body?.avatar, 80) || cleanStr(savedProfile?.avatar, 80);
+    let changed = false;
+    if (nextName && nextName !== existing.name) {
+      existing.name = nextName;
+      changed = true;
+    }
+    if (nextAvatar && nextAvatar !== existing.avatar) {
+      existing.avatar = nextAvatar;
+      changed = true;
+    }
+    if (changed) {
+      upsertProfile(playerId, existing.name, existing.avatar);
+      room.updatedAt = Date.now();
+      scheduleSave();
+    }
   }
   recordRecentRoom(playerId, room.roomCode);
 
@@ -1622,6 +1671,7 @@ app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
   }
   if (actorId === seat.id) {
     upsertProfile(seat.id, seat.name, seat.avatar);
+    syncProfileToActiveRooms(seat.id, seat.name, seat.avatar, room.roomCode);
   }
   room.updatedAt = Date.now();
   scheduleSave();

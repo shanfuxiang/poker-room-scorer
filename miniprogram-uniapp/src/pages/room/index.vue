@@ -236,7 +236,7 @@
               </view>
 
               <!-- SELF EXECUTIVE BOTTOM BAR -->
-              <view v-if="selfSeat" class="seat-node-self" @tap="showMyProfileModal = true">
+              <view v-if="selfSeat" class="seat-node-self" @tap="openMyProfileModal">
                 <view class="self-left">
                   <view class="sn-av-wrap self-ring">
                     <image class="sn-av" :src="resolveAvatarSrc(selfSeat.avatar)" mode="aspectFill" />
@@ -250,7 +250,7 @@
                       <text v-if="isHost" class="tag-host-gold">房主</text>
                       <text v-if="titles[selfSeat.id]" class="title-pill" :class="'t-' + titles[selfSeat.id].tone">{{ titles[selfSeat.id].text }}</text>
                     </view>
-                    <text class="self-sub">点头像换抽象表情包 · 右上角切换5套语音</text>
+                    <text class="self-sub">点头像改昵称 / 换表情包 · 右上角切换5套语音</text>
                   </view>
                 </view>
                 <view class="self-score-pill" :class="scoreBgClass(scores[selfSeat.id] || 0)">
@@ -675,14 +675,46 @@
       </view>
     </view>
 
-    <!-- MODAL: MY PROFILE & 48 AVATARS IN ROOM -->
+    <!-- MODAL: MY PROFILE (NICKNAME + 48 AVATARS IN ROOM) -->
     <view v-if="showMyProfileModal" class="modal-mask" @tap="showMyProfileModal = false">
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">更换我的牌桌形象</text>
+          <text class="modal-title">编辑我的牌桌资料</text>
           <text class="modal-close" @tap="showMyProfileModal = false">✕</text>
         </view>
+
+        <view class="room-profile-card">
+          <button
+            class="room-av-pick-btn"
+            open-type="chooseAvatar"
+            @chooseavatar="onRoomChooseWxAvatar"
+            @tap="onRoomTapAvatarFallback"
+          >
+            <image class="room-av-pick-img" :src="resolveAvatarSrc(selfSeat?.avatar || authState.profile?.avatar)" mode="aspectFill" />
+            <view class="room-av-pick-cap"><text>换头像</text></view>
+          </button>
+          <view class="room-name-col">
+            <text class="room-name-label">牌桌昵称（修改后全桌同步）</text>
+            <view class="room-name-row">
+              <input
+                type="nickname"
+                class="room-name-input"
+                v-model="myProfileNameInput"
+                maxlength="16"
+                confirm-type="done"
+                placeholder="点此输入或选微信昵称"
+                @change="onRoomNicknameChange"
+                @confirm="saveMyRoomNickname"
+              />
+              <view class="room-dice-btn" @tap="rollMyRoomNickname"><text>🎲</text></view>
+              <view class="room-save-btn" :class="{ disabled: savingMyProfile }" @tap="saveMyRoomNickname">
+                <text>{{ savingMyProfile ? '保存中' : '保存' }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
         <view class="gallery-bar">
           <view class="cat-tabs">
             <view
@@ -960,7 +992,8 @@ import {
   postTransferWithRetry,
   loadPendingTransfers,
   flushPendingTransfers,
-  chooseAndUploadAvatar
+  chooseAndUploadAvatar,
+  uploadLocalAvatarFile
 } from '../../utils/api';
 import { RoomSocket } from '../../utils/ws';
 import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
@@ -988,6 +1021,8 @@ const giveTag = ref('');
 const tierIndex = ref(0);
 const profileSeat = ref(null);
 const showMyProfileModal = ref(false);
+const myProfileNameInput = ref('');
+const savingMyProfile = ref(false);
 const avCategory = ref('abstract');
 const showVoiceModal = ref(false);
 const voiceModalTab = ref('packs');
@@ -1626,12 +1661,22 @@ function copyFullReport() {
   });
 }
 
-function onSeatTap(seat) {
+function openMyProfileModal() {
   playSfx('tap');
+  const curName = selfSeat.value?.name || authState.profile?.name || '';
+  const curAvatar = selfSeat.value?.avatar || authState.profile?.avatar || '';
+  myProfileNameInput.value = curName;
+  const found = AVATAR_LIST.find((a) => a.id === curAvatar);
+  if (found) avCategory.value = found.category;
+  showMyProfileModal.value = true;
+}
+
+function onSeatTap(seat) {
   if (seat.id === myId.value) {
-    showMyProfileModal.value = true;
+    openMyProfileModal();
     return;
   }
+  playSfx('tap');
   profileSeat.value = seat;
 }
 
@@ -1650,10 +1695,74 @@ function switchProfileToGive(dir = 'give') {
   if (target) openGiveModal(target, dir);
 }
 
+function onRoomNicknameChange(e) {
+  const val = String(e?.detail?.value || '').trim().slice(0, 16);
+  if (val) {
+    myProfileNameInput.value = val;
+    saveMyRoomNickname();
+  }
+}
+
+function rollMyRoomNickname() {
+  playSfx('dice');
+  myProfileNameInput.value = pickRandomNickname(myProfileNameInput.value || selfSeat.value?.name || '');
+}
+
+async function saveMyRoomNickname() {
+  if (savingMyProfile.value) return;
+  const clean = String(myProfileNameInput.value || '').trim().slice(0, 16);
+  if (!clean) {
+    uni.showToast({ title: '昵称不能为空', icon: 'none' });
+    return;
+  }
+  myProfileNameInput.value = clean;
+  savingMyProfile.value = true;
+  try {
+    const ok = await updateMySeatProfile({ name: clean });
+    if (ok) {
+      playSfx('score');
+      uni.showToast({ title: '昵称已全桌同步', icon: 'success' });
+      showMyProfileModal.value = false;
+    }
+  } finally {
+    savingMyProfile.value = false;
+  }
+}
+
+async function onRoomChooseWxAvatar(e) {
+  const tempPath = e?.detail?.avatarUrl;
+  if (!tempPath) return;
+  uni.showLoading({ title: '上传头像中…' });
+  try {
+    const url = await uploadLocalAvatarFile(tempPath);
+    if (url) {
+      const ok = await updateMySeatProfile({ avatar: url });
+      if (ok) {
+        playSfx('score');
+        uni.showToast({ title: '微信头像已同步', icon: 'success' });
+        showMyProfileModal.value = false;
+      }
+    }
+  } catch (err) {
+    uni.showToast({ title: err.message || '头像上传失败', icon: 'none' });
+  } finally {
+    uni.hideLoading();
+  }
+}
+
+function onRoomTapAvatarFallback() {
+  // #ifndef MP-WEIXIN
+  pickRoomAlbumAvatar();
+  // #endif
+}
+
 async function selectRoomAvatar(av) {
   playSfx('tap');
-  await updateMySeatAvatar(av.id);
-  showMyProfileModal.value = false;
+  const ok = await updateMySeatProfile({ avatar: av.id });
+  if (ok) {
+    uni.showToast({ title: '资料已更新', icon: 'success' });
+    showMyProfileModal.value = false;
+  }
 }
 
 async function pickRoomAlbumAvatar() {
@@ -1661,9 +1770,11 @@ async function pickRoomAlbumAvatar() {
     uni.showLoading({ title: '上传头像中…' });
     const url = await chooseAndUploadAvatar();
     if (url) {
-      await updateMySeatAvatar(url);
-      showMyProfileModal.value = false;
-      uni.showToast({ title: '相册头像已更新', icon: 'success' });
+      const ok = await updateMySeatProfile({ avatar: url });
+      if (ok) {
+        showMyProfileModal.value = false;
+        uni.showToast({ title: '相册头像已更新', icon: 'success' });
+      }
     }
   } catch (err) {
     uni.showToast({ title: err.message || '上传失败', icon: 'none' });
@@ -1672,16 +1783,22 @@ async function pickRoomAlbumAvatar() {
   }
 }
 
-async function updateMySeatAvatar(avatarVal) {
+async function updateMySeatProfile({ name, avatar } = {}) {
   try {
-    await saveMyProfile(selfSeat.value?.name || authState.profile?.name || '牌友', avatarVal);
+    const typedName = String(myProfileNameInput.value || '').trim().slice(0, 16);
+    const nextName = String(name ?? (typedName || selfSeat.value?.name || authState.profile?.name || '牌友')).trim().slice(0, 16);
+    const nextAvatar = String(avatar ?? (selfSeat.value?.avatar || authState.profile?.avatar || 'orig_card_cat')).trim();
     const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/seats/${encodeURIComponent(myId.value)}`, 'PATCH', {
       actorId: myId.value,
-      avatar: avatarVal
+      name: nextName,
+      avatar: nextAvatar
     });
     if (res?.room) room.value = res.room;
+    await saveMyProfile(nextName, nextAvatar).catch(() => {});
+    return true;
   } catch (err) {
-    uni.showToast({ title: err.message || '头像更新失败', icon: 'none' });
+    uni.showToast({ title: err.message || '资料更新失败', icon: 'none' });
+    return false;
   }
 }
 
@@ -3093,12 +3210,25 @@ function openPoster() {
 .prop-em { font-size: 38rpx; }
 .prop-lb { font-size: 21rpx; font-weight: 700; color: var(--ink); }
 
+.room-profile-card { display: flex; align-items: center; gap: 18rpx; padding: 18rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 18rpx; }
+.room-av-pick-btn { position: relative; width: 108rpx; height: 108rpx; padding: 0; margin: 0; border-radius: 24rpx; overflow: hidden; border: 3rpx solid var(--brand); background: var(--surface); flex-shrink: 0; line-height: 1; }
+.room-av-pick-btn::after { border: none; }
+.room-av-pick-img { width: 100%; height: 100%; display: block; }
+.room-av-pick-cap { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, 0.62); color: #ffffff; font-size: 18rpx; font-weight: 700; text-align: center; padding: 4rpx 0; }
+.room-name-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
+.room-name-label { font-size: 21rpx; font-weight: 700; color: var(--ink-muted); }
+.room-name-row { display: flex; align-items: center; gap: 10rpx; }
+.room-name-input { flex: 1; min-width: 0; height: 68rpx; padding: 0 18rpx; border-radius: 16rpx; background: var(--surface); border: 1rpx solid var(--border-soft); font-size: 26rpx; font-weight: 700; color: var(--ink); }
+.room-dice-btn { width: 64rpx; height: 68rpx; flex-shrink: 0; border-radius: 16rpx; background: var(--surface); border: 1rpx solid var(--border-soft); display: flex; align-items: center; justify-content: center; font-size: 30rpx; }
+.room-save-btn { height: 68rpx; padding: 0 24rpx; flex-shrink: 0; border-radius: 16rpx; background: var(--brand); color: var(--brand-ink); font-size: 24rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.room-save-btn.disabled { opacity: 0.5; }
+
 .gallery-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
 .cat-tabs { display: flex; gap: 8rpx; }
 .cat-tab { padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--surface-subtle); color: var(--ink-muted); font-size: 22rpx; font-weight: 700; }
 .cat-tab.active { background: var(--brand); color: var(--brand-ink); }
 .mini-chip.accent { padding: 8rpx 16rpx; border-radius: 999rpx; background: var(--brand-soft); color: var(--brand); font-size: 22rpx; font-weight: 800; }
-.av-modal-scroll { max-height: 480rpx; }
+.av-modal-scroll { max-height: 410rpx; }
 .av-modal-grid { display: flex; flex-wrap: wrap; gap: 12rpx; }
 .av-item { width: calc(20% - 10rpx); padding: 8rpx 4rpx; border-radius: 18rpx; border: 2rpx solid var(--border-soft); background: var(--surface-subtle); display: flex; flex-direction: column; align-items: center; gap: 6rpx; }
 .av-item.selected { border-color: var(--brand); background: var(--brand-soft); }

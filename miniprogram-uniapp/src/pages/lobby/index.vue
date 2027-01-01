@@ -401,8 +401,9 @@ async function handleCreateRoom() {
   creating.value = true;
   try {
     await ensureLoggedIn();
-    const name = nickname.value.trim() || pickRandomNickname();
+    const name = nickname.value.trim().slice(0, 16) || pickRandomNickname();
     nickname.value = name;
+    await saveMyProfile(name, avatarId.value).catch(() => {});
     const res = await apiRequest('/api/rooms', 'POST', {
       playerId: authState.playerId,
       playerName: name,
@@ -431,8 +432,9 @@ async function handleJoinRoom(codeInput) {
   joining.value = true;
   try {
     await ensureLoggedIn();
-    const name = nickname.value.trim() || pickRandomNickname();
+    const name = nickname.value.trim().slice(0, 16) || pickRandomNickname();
     nickname.value = name;
+    await saveMyProfile(name, avatarId.value).catch(() => {});
     await apiRequest(`/api/rooms/${encodeURIComponent(code)}/join`, 'POST', {
       playerId: authState.playerId,
       playerName: name,
