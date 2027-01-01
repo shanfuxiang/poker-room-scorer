@@ -474,48 +474,78 @@
       </view>
     </view>
 
-    <!-- MODAL: VOICE & 5-PACK TTS SETTINGS (EXACTLY LIKE H5!) -->
+    <!-- MODAL: VOICE & 5-PACK TTS SETTINGS (1:1 H5 SCREENSHOT REPLICA) -->
     <view v-if="showVoiceModal" class="modal-mask" @tap="showVoiceModal = false">
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">🔊 语音播报与音效</text>
+          <text class="modal-title">特色语音风格包（5套可选）</text>
           <text class="modal-close" @tap="showVoiceModal = false">✕</text>
         </view>
-        <view class="setting-row">
-          <view>
-            <text class="set-t">声音总开关</text>
-            <text class="set-s">给分、抽庄、转盘、撤回、嘴炮实时发声</text>
+
+        <view class="calc-tabs">
+          <view class="calc-tab" :class="{ active: voiceModalTab === 'taunts' }" @tap="voiceModalTab = 'taunts'">
+            <text>📣 语音嘴炮 & 弹幕</text>
           </view>
-          <switch :checked="soundEnabled" color="#10b981" @change="onToggleSound($event.detail.value)" />
-        </view>
-        <view class="setting-row">
-          <view>
-            <text class="set-t">🗣️ 真人语音播报</text>
-            <text class="set-s">关闭后仅保留清脆积分与骰子音效</text>
+          <view class="calc-tab" :class="{ active: voiceModalTab === 'packs' }" @tap="voiceModalTab = 'packs'">
+            <text>🔊 特色语音包</text>
           </view>
-          <switch :checked="soundEnabled && ttsEnabled" color="#3235b8" @change="onToggleTts($event.detail.value)" />
         </view>
-        <text class="sub-label mt16">点击任一语音包立即切换并试听：</text>
-        <view class="voice-list">
-          <view
-            v-for="vp in VOICE_PACKS"
-            :key="vp.id"
-            class="voice-card"
-            :class="{ active: voicePackId === vp.id }"
-            @tap="pickVoicePack(vp.id)"
-          >
-            <text class="vp-em">{{ vp.emoji }}</text>
-            <view class="vp-mid">
-              <view class="vp-row">
-                <text class="vp-name">{{ vp.name }}</text>
-                <text class="vp-badge">{{ vp.badge }}</text>
-              </view>
-              <text class="vp-desc">{{ vp.desc }}</text>
+
+        <template v-if="voiceModalTab === 'packs'">
+          <view class="voice-toggle-card">
+            <view class="vt-left">
+              <text class="set-t">{{ soundEnabled ? '🔊 声音总开关已开启' : '🔇 声音总开关已关闭' }}</text>
+              <text class="set-s">点击开启或任选下方语音包，立即发声</text>
             </view>
-            <text class="vp-play">{{ voicePackId === vp.id ? '🔊 使用中' : '试听 ›' }}</text>
+            <switch :checked="soundEnabled" color="#3235b8" @change="onToggleSound($event.detail.value)" />
           </view>
-        </view>
+
+          <view class="voice-toggle-card">
+            <view class="vt-left">
+              <text class="set-t">🗣️ 语音播报念字</text>
+              <text class="set-s">关闭后安静打牌，仅保留清脆积分与道具音效</text>
+            </view>
+            <switch :checked="soundEnabled && ttsEnabled" color="#3235b8" @change="onToggleTts($event.detail.value)" />
+          </view>
+
+          <view class="voice-list">
+            <view
+              v-for="vp in VOICE_PACKS"
+              :key="vp.id"
+              class="voice-card"
+              :class="{ active: voicePackId === vp.id }"
+              @tap="pickVoicePack(vp.id)"
+            >
+              <text class="vp-em">{{ vp.emoji }}</text>
+              <view class="vp-mid">
+                <view class="vp-row">
+                  <text class="vp-name">{{ vp.name }}</text>
+                  <text v-if="voicePackId === vp.id" class="vp-using">使用中</text>
+                  <text class="vp-badge">{{ vp.badge }}</text>
+                </view>
+                <text class="vp-desc">{{ vp.desc }}</text>
+              </view>
+              <view class="vp-play-pill" @tap.stop="onPreviewVoicePack(vp.id)">
+                <text>🔊 试听</text>
+              </view>
+            </view>
+          </view>
+        </template>
+
+        <template v-else>
+          <text class="sub-label">点击发送快捷语音嘴炮（按当前语音包风格实时全桌播报）：</text>
+          <view class="action-grid">
+            <view
+              v-for="t in QUICK_TAUNTS"
+              :key="t.key"
+              class="action-tile"
+              @tap="sendTauntFromModal(t)"
+            >
+              <text>{{ t.emoji }} {{ t.label }}</text>
+            </view>
+          </view>
+        </template>
       </view>
     </view>
 
@@ -865,6 +895,7 @@ import {
   setSoundEnabled,
   setTtsEnabled,
   setVoicePack,
+  previewVoicePack,
   playSfx,
   announceTransfer,
   announceUndo,
@@ -905,6 +936,7 @@ const profileSeat = ref(null);
 const showMyProfileModal = ref(false);
 const avCategory = ref('abstract');
 const showVoiceModal = ref(false);
+const voiceModalTab = ref('packs');
 const showFastCalcModal = ref(false);
 const fastMode = ref('1vN');
 const fastWinnerId = ref('');
@@ -1222,7 +1254,16 @@ function onToggleTts(val) {
 }
 
 function pickVoicePack(id) {
-  setVoicePack(id);
+  setVoicePack(id, true);
+}
+
+function onPreviewVoicePack(id) {
+  setVoicePack(id, true);
+}
+
+function sendTauntFromModal(t) {
+  showVoiceModal.value = false;
+  sendTaunt(t);
 }
 
 function toggleLayoutMode() {
@@ -1264,16 +1305,41 @@ function applyIncomingTransfer(tx, nextRoom) {
   handledTxIds.add(tx.id);
   const items = tx.items || [];
   if (!items.length) return;
+  const tot = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
+
+  if (items.length === 1 && items[0].fromId === POT_ID) {
+    const w = seatName(items[0].toId);
+    showDanmaku(`🪙 ${w} 端走锅底 ${items[0].amount} 分`);
+    announceTransfer('公池', w, items[0].amount, tx.tag || '', { kind: 'pot_sweep' });
+    return;
+  }
+  if (items.length > 1 && items.every((x) => x.fromId === POT_ID)) {
+    const names = items.map((x) => seatName(x.toId)).join('和');
+    showDanmaku(`🪙 ${names} 平分锅底 ${tot} 分`);
+    announceTransfer('公池', names, tot, tx.tag || '', { kind: 'pot_split' });
+    return;
+  }
   if (items.length === 1) {
     const it = items[0];
     const fromN = seatName(it.fromId);
     const toN = seatName(it.toId);
     showDanmaku(`💸 ${fromN} 给 ${toN} ${it.amount} 分`);
     announceTransfer(fromN, toN, it.amount, tx.tag || '');
+    return;
+  }
+
+  const sameFrom = items.every((x) => x.fromId === items[0].fromId);
+  const sameTo = items.every((x) => x.toId === items[0].toId);
+  const summary = formatTxSummary(tx);
+  showDanmaku(`⚡ ${summary}`);
+  if (sameTo) {
+    announceTransfer('', seatName(items[0].toId), tot, tx.tag || '', { kind: 'sweep_win' });
+  } else if (sameFrom) {
+    announceTransfer(seatName(items[0].fromId), '', tot, tx.tag || '', { kind: 'sweep_lose' });
+  } else if (items.length === 2) {
+    const names = `${seatName(items[0].toId)}和${seatName(items[1].toId)}`;
+    announceTransfer('', names, tot, tx.tag || '', { kind: '2v2' });
   } else {
-    const tot = Math.round(items.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
-    const summary = formatTxSummary(tx);
-    showDanmaku(`⚡ ${summary}`);
     announceTransfer(seatName(items[0].fromId), seatName(items[0].toId), tot, tx.tag || '速算');
   }
 }
@@ -1303,7 +1369,7 @@ function handleWsMessage(msg) {
       announceTaunt(ev.actorName, `对${ev.targetName}${ev.text}`);
     } else {
       showDanmaku(`${ev.emoji || '💬'} ${ev.actorName}：${ev.text || ''}`);
-      announceTaunt(ev.actorName, ev.text || '');
+      announceTaunt(ev.actorName, ev.text || '', ev.voiceKey || '');
     }
   }
   if (msg.type === 'tool_result') {
@@ -2901,16 +2967,19 @@ function openPoster() {
 .modal-sub { display: block; font-size: 22rpx; color: var(--ink-muted); }
 .modal-close { font-size: 34rpx; color: var(--ink-muted); padding: 6rpx 14rpx; }
 
-.voice-list { display: flex; flex-direction: column; gap: 12rpx; }
-.voice-card { display: flex; align-items: center; gap: 16rpx; padding: 18rpx 20rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); }
+.voice-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
+.vt-left { flex: 1; min-width: 0; }
+.voice-list { display: flex; flex-direction: column; gap: 14rpx; }
+.voice-card { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 3rpx solid var(--border-soft); }
 .voice-card.active { border-color: var(--brand); background: var(--brand-soft); }
-.vp-em { font-size: 42rpx; }
-.vp-mid { flex: 1; }
-.vp-row { display: flex; align-items: center; gap: 10rpx; }
-.vp-name { font-size: 26rpx; font-weight: 800; color: var(--ink); }
-.vp-badge { font-size: 18rpx; padding: 2rpx 10rpx; border-radius: 999rpx; background: var(--surface); color: var(--brand); font-weight: 800; }
-.vp-desc { display: block; margin-top: 4rpx; font-size: 21rpx; color: var(--ink-muted); }
-.vp-play { font-size: 22rpx; font-weight: 800; color: var(--brand); flex-shrink: 0; }
+.vp-em { font-size: 44rpx; flex-shrink: 0; }
+.vp-mid { flex: 1; min-width: 0; }
+.vp-row { display: flex; align-items: center; gap: 8rpx; flex-wrap: wrap; }
+.vp-name { font-size: 27rpx; font-weight: 900; color: var(--ink); }
+.vp-using { font-size: 19rpx; padding: 3rpx 12rpx; border-radius: 999rpx; background: var(--brand); color: #ffffff; font-weight: 800; }
+.vp-badge { font-size: 18rpx; padding: 2rpx 10rpx; border-radius: 999rpx; background: var(--surface); color: var(--ink-muted); font-weight: 700; border: 1rpx solid var(--border-soft); }
+.vp-desc { display: block; margin-top: 6rpx; font-size: 21rpx; color: var(--ink-muted); }
+.vp-play-pill { padding: 10rpx 20rpx; border-radius: 999rpx; background: var(--surface); border: 1rpx solid var(--border-soft); font-size: 22rpx; font-weight: 800; color: var(--ink); flex-shrink: 0; box-shadow: 0 2rpx 8rpx -4rpx rgba(15, 23, 42, 0.14); }
 
 .h2h-box { display: flex; gap: 12rpx; padding: 18rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 20rpx; }
 .h2h-col { flex: 1; text-align: center; }

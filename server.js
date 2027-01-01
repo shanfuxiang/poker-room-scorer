@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
@@ -816,8 +817,105 @@ app.get('/api/qr', async (req, res) => {
   }
 });
 
-// Real-time Mandarin TTS MP3 endpoint for WeChat Mini Program voice announcements (in-memory LRU cache)
+// Real-time 5-pack Studio Neural Mandarin TTS MP3 endpoint (Microsoft Edge Neural TTS + Baidu fallback + LRU cache)
+const EDGE_TTS_BIN = process.env.EDGE_TTS_BIN || '/opt/poker-room/tts-venv/bin/edge-tts';
+const TTS_PACK_VOICES = {
+  jianghu: { voice: 'zh-CN-YunxiNeural', rate: '+6%', pitch: '' },
+  roast: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '+4Hz' },
+  drama: { voice: 'zh-CN-liaoning-XiaobeiNeural', rate: '+6%', pitch: '' },
+  hype: { voice: 'zh-CN-YunjianNeural', rate: '+10%', pitch: '-4Hz' },
+  classic: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
+};
+const TTS_PREWARM_SAMPLES = [
+  { pack: 'jianghu', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
+  { pack: 'roast', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
+  { pack: 'drama', text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
+  { pack: 'hype', text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
+  { pack: 'classic', text: '简洁报分模式已开启，清爽播报每一笔得分。' }
+];
 const ttsAudioCache = new Map();
+const ttsInFlight = new Map();
+
+function synthesizeEdgeTts(text, packCfg) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(EDGE_TTS_BIN)) {
+      return reject(new Error('edge_tts_missing'));
+    }
+    const tmpFile = path.join(os.tmpdir(), `poker_tts_${crypto.randomBytes(6).toString('hex')}.mp3`);
+    const args = ['--voice', packCfg.voice, `--rate=${packCfg.rate}`];
+    if (packCfg.pitch) args.push(`--pitch=${packCfg.pitch}`);
+    args.push('--text', text, '--write-media', tmpFile);
+    execFile(EDGE_TTS_BIN, args, { timeout: 7000, maxBuffer: 256 * 1024 }, (err) => {
+      if (err) {
+        fs.promises.unlink(tmpFile).catch(() => {});
+        return reject(err);
+      }
+      fs.promises
+        .readFile(tmpFile)
+        .then((buf) => {
+          fs.promises.unlink(tmpFile).catch(() => {});
+          if (!buf || buf.length < 200) return reject(new Error('edge_tts_empty'));
+          resolve(buf);
+        })
+        .catch((readErr) => {
+          fs.promises.unlink(tmpFile).catch(() => {});
+          reject(readErr);
+        });
+    });
+  });
+}
+
+async function synthesizeBaiduTts(text, spd) {
+  const url = `https://fanyi.baidu.com/gettts?lan=zh&text=${encodeURIComponent(text)}&spd=${spd}&source=web`;
+  const upstream = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
+    },
+    signal: AbortSignal.timeout(6500)
+  });
+  if (!upstream.ok) throw new Error('baidu_tts_http_' + upstream.status);
+  const buf = Buffer.from(await upstream.arrayBuffer());
+  if (buf.length < 200) throw new Error('baidu_tts_empty');
+  return buf;
+}
+
+async function generateTtsAudio(raw, packId, spd) {
+  const packKey = TTS_PACK_VOICES[packId] ? packId : 'classic';
+  const cacheKey = `${packKey}:${raw}`;
+  const cached = ttsAudioCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (ttsInFlight.has(cacheKey)) {
+    return ttsInFlight.get(cacheKey);
+  }
+
+  const work = (async () => {
+    let buf = null;
+    let engine = 'edge-neural';
+    try {
+      buf = await synthesizeEdgeTts(raw, TTS_PACK_VOICES[packKey]);
+    } catch (edgeErr) {
+      console.warn(`Edge TTS fallback (${packKey}):`, edgeErr.message);
+      engine = 'baidu-fallback';
+      buf = await synthesizeBaiduTts(raw, spd);
+    }
+    const entry = { buf, engine };
+    if (ttsAudioCache.size >= 320) {
+      const oldestKey = ttsAudioCache.keys().next().value;
+      if (oldestKey) ttsAudioCache.delete(oldestKey);
+    }
+    ttsAudioCache.set(cacheKey, entry);
+    return entry;
+  })();
+
+  ttsInFlight.set(cacheKey, work);
+  try {
+    return await work;
+  } finally {
+    ttsInFlight.delete(cacheKey);
+  }
+}
+
 app.get('/api/tts', async (req, res) => {
   const raw = String(req.query.text || '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
@@ -826,34 +924,14 @@ app.get('/api/tts', async (req, res) => {
     .slice(0, 100);
   if (!raw) return res.status(400).json({ error: 'empty_text' });
 
+  const packId = String(req.query.pack || 'classic').trim().toLowerCase();
   const spd = Math.max(3, Math.min(7, Math.round(Number(req.query.spd) || 5)));
-  const cacheKey = `${spd}:${raw}`;
-  const cached = ttsAudioCache.get(cacheKey);
-  if (cached) {
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Content-Length', String(cached.length));
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    return res.end(cached);
-  }
 
   try {
-    const url = `https://fanyi.baidu.com/gettts?lan=zh&text=${encodeURIComponent(raw)}&spd=${spd}&source=web`;
-    const upstream = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
-      },
-      signal: AbortSignal.timeout(7000)
-    });
-    if (!upstream.ok) return res.status(502).json({ error: 'tts_upstream_error' });
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    if (buf.length < 200) return res.status(502).json({ error: 'tts_empty_audio' });
-    if (ttsAudioCache.size >= 240) {
-      const oldestKey = ttsAudioCache.keys().next().value;
-      if (oldestKey) ttsAudioCache.delete(oldestKey);
-    }
-    ttsAudioCache.set(cacheKey, buf);
+    const { buf, engine } = await generateTtsAudio(raw, packId, spd);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('X-TTS-Engine', engine);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.end(buf);
   } catch (err) {
@@ -1626,4 +1704,12 @@ server.listen(PORT, HOST, () => {
   console.log(`  本机访问：http://localhost:${PORT}`);
   if (lanIp) console.log(`  同 Wi-Fi 手机扫码/直连：http://${lanIp}:${PORT}`);
   console.log('');
+  setTimeout(async () => {
+    for (const item of TTS_PREWARM_SAMPLES) {
+      if (shuttingDown) break;
+      try {
+        await generateTtsAudio(item.text, item.pack, 5);
+      } catch (_) {}
+    }
+  }, 2000).unref();
 });
