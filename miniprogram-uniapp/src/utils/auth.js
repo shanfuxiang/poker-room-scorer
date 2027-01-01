@@ -10,6 +10,19 @@ export const authState = reactive({
   mode: 'dev',
   wechatConfigured: false,
   wechatPayEnabled: false,
+  monetization: {
+    reviewMode: false,
+    iosPayAllowed: false,
+    allowPreviewFallback: true,
+    sqbEnabled: false,
+    sqbTerminalReady: false,
+    wxVirtualPayEnabled: false,
+    wxVirtualOfferId: '',
+    bannerUnitId: '',
+    rewardedUnitId: '',
+    adRewardRoomHours: 3,
+    paidRoomHours: 12
+  },
   token: uni.getStorageSync(TOKEN_KEY) || '',
   playerId: '',
   profile: uni.getStorageSync(PROFILE_KEY) || {
@@ -94,6 +107,9 @@ export async function ensureLoggedIn(force = false) {
       authState.mode = data.mode || 'dev';
       authState.wechatConfigured = Boolean(data.wechatConfigured);
       authState.wechatPayEnabled = Boolean(data.wechatPayEnabled);
+      if (data.monetization) {
+        authState.monetization = { ...authState.monetization, ...data.monetization };
+      }
       if (data.profile) {
         authState.profile = { ...data.profile };
         uni.setStorageSync(PROFILE_KEY, authState.profile);
@@ -122,6 +138,9 @@ export async function refreshMe() {
   if (data.entitlements) authState.entitlements = data.entitlements;
   authState.wechatConfigured = Boolean(data.wechatConfigured);
   authState.wechatPayEnabled = Boolean(data.wechatPayEnabled);
+  if (data.monetization) {
+    authState.monetization = { ...authState.monetization, ...data.monetization };
+  }
   return data;
 }
 

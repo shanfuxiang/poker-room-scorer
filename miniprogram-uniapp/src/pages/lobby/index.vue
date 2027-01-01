@@ -171,12 +171,12 @@
         </view>
     </view>
 
-    <!-- VIP Modal -->
+    <!-- VIP Modal (A+B Dual Monetization: Rewarded Video + Shouqianba) -->
     <view v-if="showVipModal" class="modal-mask" @tap="showVipModal = false">
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">👑 熊猫牌桌记分 VIP 特权</text>
+          <text class="modal-title">👑 熊猫牌桌记分 特权中心</text>
           <text class="modal-close" @tap="showVipModal = false">✕</text>
         </view>
         <view class="vip-banner">
@@ -185,7 +185,7 @@
             {{ authState.entitlements.vipLifetime ? '永久有效 · 全站免广告 + 无限赞助全桌免广告' : isVip ? '月卡生效中 · 全特权已解锁' : '全站去除广告 + 解锁全部全屏霸屏特效 + 无水印高清战报' }}
           </text>
         </view>
-        <view class="plan-list">
+        <view v-if="canCashPay" class="plan-list">
           <view class="plan-card" @tap="activateVip('month')">
             <view>
               <text class="plan-name">月卡 VIP</text>
@@ -201,8 +201,15 @@
             <text class="plan-price">{{ PRICING.vipLifetimePrice }}</text>
           </view>
         </view>
+        <view v-if="!isVip" class="plan-card ad-free-card" @tap="unlockAllByVideo">
+          <view>
+            <text class="plan-name">🎬 看激励视频免费解锁全特权</text>
+            <text class="plan-desc">6 小时畅享全部语音包 + 霸屏特效 + 高清无水印战报</text>
+          </view>
+          <text class="plan-price free-tag">免费</text>
+        </view>
         <text class="footnote">
-          {{ authState.wechatPayEnabled ? '由微信支付安全结算' : '测试体验期间，点击方案即可直接模拟开通体验完整特权' }}
+          {{ canCashPay ? (sqbLive ? '微信支付安全结算 · 支持随时看视频免费解锁体验' : '收钱吧商户凭证待绑定（当前点击可先体验模拟，也支持看视频免费解锁）') : '观看激励视频即可免费畅享全部高级特权' }}
         </text>
       </view>
     </view>
@@ -224,7 +231,8 @@ import {
 import { THEMES, currentTheme, setTheme, applyNavTheme } from '../../utils/theme';
 import { authState, ensureLoggedIn, refreshMe, saveMyProfile, isVipActive } from '../../utils/auth';
 import { apiRequest, uploadLocalAvatarFile, chooseAndUploadAvatar } from '../../utils/api';
-import { shouldShowBanner, getBannerUnitId } from '../../utils/ads';
+import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
+import { canShowCashPay, isShouqianbaLive, startUnifiedPay } from '../../utils/pay';
 import { playSfx } from '../../utils/sfx';
 
 const heroPadTop = ref(54);
@@ -241,7 +249,9 @@ const avatarSrc = computed(() => resolveAvatarSrc(avatarId.value));
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
 const isVip = computed(() => isVipActive());
 const showBanner = computed(() => shouldShowBanner(null));
-const bannerUnitId = getBannerUnitId();
+const bannerUnitId = computed(() => getBannerUnitId());
+const canCashPay = computed(() => canShowCashPay());
+const sqbLive = computed(() => isShouqianbaLive());
 
 function syncRecentTabBadge() {
   const n = (authState.recentRooms || []).length;
@@ -456,17 +466,25 @@ async function handleRefreshMe() {
 
 async function activateVip(plan) {
   try {
-    const res = await apiRequest('/api/entitlements/vip-activate', 'POST', {
-      playerId: authState.playerId,
-      plan,
-      mode: authState.wechatPayEnabled ? 'order' : 'preview'
-    });
-    if (res?.entitlements) authState.entitlements = res.entitlements;
+    const sku = plan === 'lifetime' ? 'vip_lifetime' : 'vip_month';
+    const res = await startUnifiedPay({ sku });
+    if (!res?.ok) return;
+    if (res.entitlements) authState.entitlements = res.entitlements;
     showVipModal.value = false;
-    playSfx('fanfare');
-    uni.showToast({ title: plan === 'lifetime' ? '永久 VIP 已生效！' : '月卡 VIP 已生效！', icon: 'success' });
+    if (res.paid) {
+      playSfx('fanfare');
+      uni.showToast({ title: plan === 'lifetime' ? '永久 VIP 已生效！' : '月卡 VIP 已生效！', icon: 'success' });
+    }
   } catch (err) {
     uni.showToast({ title: err.message || '开通失败', icon: 'none' });
+  }
+}
+
+async function unlockAllByVideo() {
+  const ok = await requestFeatureUnlock('all', '全套高级特权', null);
+  if (ok) {
+    showVipModal.value = false;
+    playSfx('fanfare');
   }
 }
 </script>
@@ -1256,5 +1274,15 @@ async function activateVip(plan) {
   height: 80rpx;
   line-height: 80rpx;
   font-size: 26rpx;
+}
+
+.ad-free-card {
+  margin-top: 16rpx;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.free-tag {
+  color: var(--brand);
 }
 </style>

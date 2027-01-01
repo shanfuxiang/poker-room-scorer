@@ -9,6 +9,7 @@ import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
+import { createPaymentEngine } from './payments.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +28,12 @@ const WECHAT_APPID = String(process.env.WECHAT_APPID || '').trim();
 const WECHAT_SECRET = String(process.env.WECHAT_SECRET || '').trim();
 const WECHAT_PAY_ENABLED = process.env.WECHAT_PAY_ENABLED === 'true';
 const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || 'https://poker.shangmaihulian.cn').replace(/\/+$/, '');
+
+const payEngine = createPaymentEngine({
+  dataDir,
+  wechatAppId: WECHAT_APPID,
+  publicBaseUrl: PUBLIC_BASE_URL
+});
 
 const PRICING = {
   roomAdFreeFen: 190,
@@ -518,7 +525,18 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '300kb' }));
+app.use(
+  express.json({
+    limit: '300kb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    }
+  })
+);
+
+function isCashPayActive() {
+  return Boolean(WECHAT_PAY_ENABLED || payEngine.isSqbConfigured());
+}
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -526,7 +544,17 @@ app.get('/api/health', (_req, res) => {
     roomsCount: rooms.size,
     profilesCount: profiles.size,
     wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
-    wechatPayEnabled: WECHAT_PAY_ENABLED
+    wechatPayEnabled: isCashPayActive(),
+    monetization: payEngine.getPublicMonetizationConfig()
+  });
+});
+
+app.get('/api/monetization/config', (_req, res) => {
+  res.json({
+    ok: true,
+    wechatPayEnabled: isCashPayActive(),
+    monetization: payEngine.getPublicMonetizationConfig(),
+    pricing: PRICING
   });
 });
 
@@ -538,6 +566,7 @@ app.get('/api/server-info', (_req, res) => {
     lanOrigin: lanIp ? `http://${lanIp}:${PORT}` : null,
     publicOrigin: PUBLIC_BASE_URL,
     wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
+    monetization: payEngine.getPublicMonetizationConfig(),
     pricing: PRICING
   });
 });
@@ -563,6 +592,8 @@ app.post('/api/auth/wx-login', async (req, res) => {
         const digest = crypto.createHash('sha256').update(`wx:${WECHAT_APPID}:${wxData.openid}`).digest('hex').slice(0, 16);
         playerId = `wx_${digest}`;
         mode = 'wechat';
+        // Persist private OpenID server-side only (required for Shouqianba / WeChat Mini Program payer_uid)
+        payEngine.saveOpenid(playerId, String(wxData.openid));
       } else {
         console.warn('wx jscode2session error:', wxData?.errcode, wxData?.errmsg);
         return res.status(401).json({ error: `微信登录校验失败(${wxData?.errcode || 'unknown'})` });
@@ -595,7 +626,8 @@ app.post('/api/auth/wx-login', async (req, res) => {
     ok: true,
     mode,
     wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
-    wechatPayEnabled: WECHAT_PAY_ENABLED,
+    wechatPayEnabled: isCashPayActive(),
+    monetization: payEngine.getPublicMonetizationConfig(),
     token,
     playerId,
     profile,
@@ -616,10 +648,96 @@ app.get('/api/me', (req, res) => {
     recentRooms: buildRecentRoomsSummary(playerId),
     entitlements: normalizeEntitlements(profile?.entitlements),
     wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
-    wechatPayEnabled: WECHAT_PAY_ENABLED,
+    wechatPayEnabled: isCashPayActive(),
+    monetization: payEngine.getPublicMonetizationConfig(),
     pricing: PRICING
   });
 });
+
+// Shared idempotent fulfillment helpers
+function grantVipEntitlement(playerId, plan) {
+  const prev = profiles.get(playerId) || upsertProfile(playerId, '', 'meme_panda_rich');
+  const ent = normalizeEntitlements(prev.entitlements);
+  const now = Date.now();
+  if (plan === 'lifetime') {
+    ent.vipLifetime = true;
+  } else {
+    ent.vipUntil = Math.max(ent.vipUntil || now, now) + 30 * 24 * 3600 * 1000;
+  }
+  const saved = upsertProfile(playerId, undefined, undefined, { entitlements: ent });
+  return normalizeEntitlements(saved.entitlements);
+}
+
+function grantRoomAdFree(room, actor, { hours = 12, label = '豪气赞助本场全桌免广告！' } = {}) {
+  const now = Date.now();
+  const durationMs = Math.max(1, Number(hours) || 12) * 3600 * 1000;
+  room.adFreeUntil = Math.min(now + 24 * 3600 * 1000, Math.max(Number(room.adFreeUntil) || now, now) + durationMs);
+  room.adFreeSponsorId = actor.id;
+  room.adFreeSponsorName = actor.name;
+  room.updatedAt = now;
+  scheduleSave();
+
+  const ev = {
+    id: 'ev_adfree_' + now + '_' + Math.random().toString(36).slice(2, 5),
+    kind: 'takeover',
+    propType: 'ad_free',
+    takeoverType: 'gold_rain',
+    voiceKey: '',
+    sfx: 'jackpot_rain',
+    combo: 1,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorAvatar: actor.avatar,
+    targetId: null,
+    targetName: null,
+    emoji: '👑',
+    text: `${actor.name} ${label}`,
+    ts: now
+  };
+  if (typeof pushRecentEvent === 'function') pushRecentEvent(room, ev);
+  const snapshot = buildPublicRoomSnapshot(room);
+  broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
+  broadcastToRoom(room.roomCode, { type: 'table_interact', event: ev });
+  return snapshot;
+}
+
+function fulfillPaidOrder(order, meta = {}) {
+  if (!order) return { entitlements: null, room: null };
+  const alreadyDone = Boolean(order.fulfilled);
+  const updatedOrder = payEngine.markOrderFulfilled(order.clientSn, meta) || order;
+
+  let entitlements = null;
+  let roomSnapshot = null;
+
+  if (!alreadyDone) {
+    if (updatedOrder.sku === 'vip_month') {
+      entitlements = grantVipEntitlement(updatedOrder.playerId, 'month');
+    } else if (updatedOrder.sku === 'vip_lifetime') {
+      entitlements = grantVipEntitlement(updatedOrder.playerId, 'lifetime');
+    } else if (updatedOrder.sku === 'room_ad_free' && updatedOrder.roomCode) {
+      const room = rooms.get(updatedOrder.roomCode);
+      if (room) {
+        const seat = room.seats.find((s) => s.id === updatedOrder.playerId);
+        const prof = profiles.get(updatedOrder.playerId);
+        const actor = seat || {
+          id: updatedOrder.playerId,
+          name: prof?.name || '土豪牌友',
+          avatar: prof?.avatar || 'meme_panda_rich'
+        };
+        roomSnapshot = grantRoomAdFree(room, actor, { hours: 12, label: '豪气赞助本场全桌免广告！' });
+      }
+    }
+    console.log(`[PAY] fulfilled clientSn=${updatedOrder.clientSn} sku=${updatedOrder.sku} player=${updatedOrder.playerId}`);
+  } else {
+    const prof = profiles.get(updatedOrder.playerId);
+    if (prof) entitlements = normalizeEntitlements(prof.entitlements);
+    if (updatedOrder.roomCode && rooms.has(updatedOrder.roomCode)) {
+      roomSnapshot = buildPublicRoomSnapshot(rooms.get(updatedOrder.roomCode));
+    }
+  }
+
+  return { order: updatedOrder, entitlements, room: roomSnapshot };
+}
 
 // Traffic Master Rewarded Video Ad Unlock (6 hours per feature)
 const REWARD_FEATURES = new Set(['voice_packs', 'takeover', 'hd_poster', 'avatars', 'all']);
@@ -647,7 +765,7 @@ app.post('/api/entitlements/reward-unlock', (req, res) => {
   });
 });
 
-// Personal VIP activation (9.9元/月 or 29.9元永久; preview mode active until WeChat Pay merchant is linked)
+// Personal VIP activation (preview fallback only when real payment channel is not yet configured)
 app.post('/api/entitlements/vip-activate', (req, res) => {
   const playerId = resolveActorId(req, req.body?.playerId);
   if (!playerId) return res.status(401).json({ error: '请先登录后再开通' });
@@ -656,30 +774,27 @@ app.post('/api/entitlements/vip-activate', (req, res) => {
   if (plan !== 'month' && plan !== 'lifetime') {
     return res.status(400).json({ error: '请选择月卡或永久 VIP 方案' });
   }
-  const mode = cleanStr(req.body?.mode, 16, 'preview');
-  if (WECHAT_PAY_ENABLED && mode !== 'order') {
-    return res.status(402).json({ error: '请通过微信支付完成订单后自动开通' });
+  const mon = payEngine.getPublicMonetizationConfig();
+  if (mon.reviewMode) {
+    return res.status(403).json({ error: '当前版本请通过看激励视频免费解锁特权' });
+  }
+  if (isCashPayActive()) {
+    return res.status(402).json({ error: '请通过微信支付下单完成开通' });
+  }
+  if (!mon.allowPreviewFallback) {
+    return res.status(403).json({ error: '支付通道尚未配置完成' });
   }
 
-  const prev = profiles.get(playerId) || upsertProfile(playerId, '', 'meme_panda_rich');
-  const ent = normalizeEntitlements(prev.entitlements);
-  const now = Date.now();
-  if (plan === 'lifetime') {
-    ent.vipLifetime = true;
-  } else {
-    ent.vipUntil = Math.max(ent.vipUntil || now, now) + 30 * 24 * 3600 * 1000;
-  }
-
-  const saved = upsertProfile(playerId, undefined, undefined, { entitlements: ent });
+  const entitlements = grantVipEntitlement(playerId, plan);
   res.json({
     ok: true,
     plan,
-    mode: WECHAT_PAY_ENABLED ? 'order' : 'preview',
-    entitlements: normalizeEntitlements(saved.entitlements)
+    mode: 'preview',
+    entitlements
   });
 });
 
-// Room-level 1.9元 Single-Night Whole-Table Ad-Free Pass
+// Room-level Whole-Table Ad-Free Pass (VIP free 12h / Rewarded-Video free 3h / Preview fallback)
 app.post('/api/rooms/:code/ad-free', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -690,49 +805,176 @@ app.post('/api/rooms/:code/ad-free', (req, res) => {
 
   const profile = profiles.get(actorId);
   const ent = normalizeEntitlements(profile?.entitlements);
-  const mode = cleanStr(req.body?.mode, 16, ent.isVip ? 'vip' : 'preview');
+  const mon = payEngine.getPublicMonetizationConfig();
+  const reqMode = cleanStr(req.body?.mode, 24, ent.isVip ? 'vip' : 'preview');
 
-  if (WECHAT_PAY_ENABLED && mode !== 'order' && !ent.isVip) {
-    return res.status(402).json({ error: '请通过微信支付完成 1.9 元单晚全桌免广告卡订单' });
+  if (reqMode === 'ad_reward') {
+    const hours = mon.adRewardRoomHours || 3;
+    const snapshot = grantRoomAdFree(room, actor, {
+      hours,
+      label: `看激励视频为全桌免费赞助 ${hours} 小时免广告！`
+    });
+    return res.json({
+      ok: true,
+      mode: 'ad_reward',
+      hours,
+      adFreeUntil: room.adFreeUntil,
+      room: snapshot
+    });
   }
 
-  const now = Date.now();
-  const twelveHours = 12 * 3600 * 1000;
-  room.adFreeUntil = Math.min(now + 24 * 3600 * 1000, Math.max(Number(room.adFreeUntil) || now, now) + twelveHours);
-  room.adFreeSponsorId = actor.id;
-  room.adFreeSponsorName = actor.name;
-  room.updatedAt = now;
-  scheduleSave();
+  if (ent.isVip) {
+    const snapshot = grantRoomAdFree(room, actor, { hours: 12, label: '使用 VIP 特权赞助本场全桌免广告！' });
+    return res.json({
+      ok: true,
+      mode: 'vip',
+      hours: 12,
+      adFreeUntil: room.adFreeUntil,
+      room: snapshot
+    });
+  }
 
-  const snapshot = buildPublicRoomSnapshot(room);
-  broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
-  broadcastToRoom(room.roomCode, {
-    type: 'table_interact',
-    event: {
-      id: 'ev_adfree_' + now,
-      kind: 'takeover',
-      propType: 'ad_free',
-      takeoverType: 'gold_rain',
-      voiceKey: '',
-      sfx: 'jackpot_rain',
-      combo: 1,
-      actorId: actor.id,
-      actorName: actor.name,
-      actorAvatar: actor.avatar,
-      targetId: null,
-      targetName: null,
-      emoji: '👑',
-      text: `${actor.name} 豪气赞助本场全桌免广告！`,
-      ts: now
-    }
-  });
+  if (isCashPayActive()) {
+    return res.status(402).json({ error: '请通过微信支付完成 1.9 元单晚全桌免广告卡订单' });
+  }
+  if (mon.reviewMode || !mon.allowPreviewFallback) {
+    return res.status(403).json({ error: '请选择观看激励视频免费赞助全桌免广告' });
+  }
 
+  const snapshot = grantRoomAdFree(room, actor, { hours: 12, label: '豪气赞助本场全桌免广告！' });
   res.json({
     ok: true,
-    mode: ent.isVip ? 'vip' : WECHAT_PAY_ENABLED ? 'order' : 'preview',
+    mode: 'preview',
+    hours: 12,
     adFreeUntil: room.adFreeUntil,
     room: snapshot
   });
+});
+
+// ============================================================
+// SHOUQIANBA (收钱吧) MINI PROGRAM PAYMENT ENDPOINTS (Option B)
+// ============================================================
+app.post('/api/pay/create-order', async (req, res) => {
+  const playerId = resolveActorId(req, req.body?.playerId);
+  if (!playerId) return res.status(401).json({ error: '请先登录后再下单' });
+
+  const sku = cleanStr(req.body?.sku, 32);
+  const roomCode = cleanStr(req.body?.roomCode, 16);
+  const platform = cleanStr(req.body?.platform, 24, 'android').toLowerCase();
+
+  if (sku === 'room_ad_free') {
+    const room = rooms.get(roomCode);
+    if (!room) return res.status(404).json({ error: '未找到该房间' });
+    if (!room.seats.some((s) => s.id === playerId)) {
+      return res.status(403).json({ error: '请先入座后再赞助本场全桌免广告' });
+    }
+  }
+
+  try {
+    const { order, payParams } = await payEngine.createOrder({ playerId, sku, roomCode, platform });
+    res.json({
+      ok: true,
+      clientSn: order.clientSn,
+      sqbSn: order.sqbSn,
+      amountFen: order.amountFen,
+      sku: order.sku,
+      payParams
+    });
+  } catch (err) {
+    console.warn('[PAY] create-order failed:', err.message);
+    res.status(400).json({ error: err.message || '发起支付失败，请稍后重试' });
+  }
+});
+
+app.post('/api/pay/query-order', async (req, res) => {
+  const playerId = resolveActorId(req, req.body?.playerId);
+  const clientSn = cleanStr(req.body?.clientSn, 40);
+  if (!clientSn) return res.status(400).json({ error: '缺少订单号 clientSn' });
+
+  const order = payEngine.getOrder(clientSn);
+  if (!order) return res.status(404).json({ error: '未找到该订单' });
+  if (playerId && order.playerId !== playerId) {
+    return res.status(403).json({ error: '无权查询他人订单' });
+  }
+
+  if (order.fulfilled) {
+    const result = fulfillPaidOrder(order);
+    return res.json({
+      ok: true,
+      paid: true,
+      orderStatus: 'PAID',
+      order: result.order,
+      entitlements: result.entitlements,
+      room: result.room
+    });
+  }
+
+  try {
+    const q = await payEngine.querySqbOrderStatus(clientSn);
+    if (q.ok && q.paid) {
+      const result = fulfillPaidOrder(order, { sqbSn: q.sqbSn, tradeNo: q.tradeNo });
+      return res.json({
+        ok: true,
+        paid: true,
+        orderStatus: 'PAID',
+        order: result.order,
+        entitlements: result.entitlements,
+        room: result.room
+      });
+    }
+    if (q.ok && q.orderStatus) {
+      payEngine.updateOrderStatus(clientSn, q.orderStatus);
+    }
+    res.json({
+      ok: true,
+      paid: false,
+      orderStatus: q.orderStatus || order.status,
+      order
+    });
+  } catch (err) {
+    console.warn('[PAY] query-order failed:', err.message);
+    res.status(502).json({ error: err.message || '查单失败' });
+  }
+});
+
+app.post('/api/pay/sqb-notify', async (req, res) => {
+  const rawBody = req.rawBody || JSON.stringify(req.body || {});
+  const authHeader = req.headers.authorization || '';
+  const sigCheck = payEngine.verifyNotifySignature(rawBody, authHeader);
+  if (!sigCheck.skipped && !sigCheck.verified) {
+    console.warn('[SQB NOTIFY] RSA signature verification failed');
+    return res.status(401).send('invalid signature');
+  }
+
+  const clientSn = cleanStr(req.body?.client_sn, 40);
+  const orderStatus = cleanStr(req.body?.order_status, 32);
+  if (!clientSn) return res.status(400).send('missing client_sn');
+
+  const order = payEngine.getOrder(clientSn);
+  if (!order) {
+    console.warn('[SQB NOTIFY] unknown client_sn:', clientSn);
+    return res.status(200).send('success');
+  }
+
+  if (orderStatus === 'PAID' && !order.fulfilled) {
+    try {
+      // Authoritative server-to-server verification against Shouqianba query API
+      const q = await payEngine.querySqbOrderStatus(clientSn);
+      if (q.ok && q.paid) {
+        fulfillPaidOrder(order, {
+          sqbSn: q.sqbSn || req.body?.sn,
+          tradeNo: q.tradeNo || req.body?.trade_no
+        });
+      } else {
+        console.warn('[SQB NOTIFY] cross-query not paid yet:', clientSn, q.orderStatus);
+      }
+    } catch (err) {
+      console.error('[SQB NOTIFY] cross-query error:', err.message);
+      return res.status(500).send('retry');
+    }
+  }
+
+  res.status(200).send('success');
 });
 
 // Mini Program Unlimited QR Code (official wxacode when configured, crisp QR PNG fallback in dev)

@@ -9,19 +9,87 @@ export function shouldShowBanner(room = null) {
 }
 
 export function getBannerUnitId() {
-  return AD_CONFIG.bannerUnitId || '';
+  return authState.monetization?.bannerUnitId || AD_CONFIG.bannerUnitId || '';
+}
+
+export function getRewardedUnitId() {
+  return authState.monetization?.rewardedUnitId || AD_CONFIG.rewardedUnitId || '';
 }
 
 /**
- * 流量主激励视频解锁统一入口：
- * - 若已是 VIP、本场全桌免广告、或 6 小时内已解锁，直接放行；
- * - 若已配置微信流量主 rewardedUnitId，则拉起原生激励视频并在完整观看后通知后端解锁 6 小时；
- * - 若尚处于测试号阶段（未填 rewardedUnitId），弹出清晰的模拟解锁确认框方便完整体验闭环。
+ * 统一拉起激励视频广告（支持服务端热配流量主 rewardedUnitId；未配置时走体验解锁确认）
+ */
+export function watchRewardedVideo({ title = '免费解锁特权', desc = '观看一段激励视频即可免费解锁本项特权' } = {}) {
+  const unitId = getRewardedUnitId();
+
+  // #ifdef MP-WEIXIN
+  if (unitId && typeof uni.createRewardedVideoAd === 'function') {
+    return new Promise((resolve) => {
+      try {
+        const videoAd = uni.createRewardedVideoAd({ adUnitId: unitId });
+        const cleanup = () => {
+          try {
+            videoAd.offClose(onClose);
+            videoAd.offError(onError);
+          } catch (_) {}
+        };
+        const onClose = (res) => {
+          cleanup();
+          if (res && res.isEnded) {
+            resolve(true);
+          } else {
+            uni.showToast({ title: '需看完视频才能解锁哦', icon: 'none' });
+            resolve(false);
+          }
+        };
+        const onError = () => {
+          cleanup();
+          uni.showToast({ title: '暂无合适广告，稍后再试', icon: 'none' });
+          resolve(false);
+        };
+        videoAd.onClose(onClose);
+        videoAd.onError(onError);
+        videoAd.show().catch(() => {
+          videoAd
+            .load()
+            .then(() => videoAd.show())
+            .catch(() => {
+              cleanup();
+              resolve(false);
+            });
+        });
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+  // #endif
+
+  // 尚未开通微信流量主（rewardedUnitId 留空）时：提供模拟体验闭环
+  return new Promise((resolve) => {
+    uni.showModal({
+      title,
+      content: `${desc}（当前流量主广告位待配置，点击确认即可模拟看完并体验完整解锁流程）。`,
+      confirmText: '确认解锁',
+      cancelText: '暂不',
+      success: (res) => resolve(Boolean(res.confirm))
+    });
+  });
+}
+
+/**
+ * 流量主激励视频解锁统一入口（6小时）
  */
 export async function requestFeatureUnlock(feature, label = '高级特权', room = null) {
   if (hasFeatureUnlock(feature, room)) return true;
 
-  const grantOnServer = async () => {
+  const watched = await watchRewardedVideo({
+    title: `解锁「${label}」`,
+    desc: `观看一段激励视频即可免费解锁「${label}」6 小时`
+  });
+  if (!watched) return false;
+
+  try {
     const res = await apiRequest('/api/entitlements/reward-unlock', 'POST', {
       playerId: authState.playerId,
       feature
@@ -31,61 +99,27 @@ export async function requestFeatureUnlock(feature, label = '高级特权', room
     }
     uni.showToast({ title: `已解锁「${label}」6 小时`, icon: 'success' });
     return true;
-  };
-
-  // #ifdef MP-WEIXIN
-  if (AD_CONFIG.rewardedUnitId && typeof uni.createRewardedVideoAd === 'function') {
-    return new Promise((resolve) => {
-      try {
-        const videoAd = uni.createRewardedVideoAd({ adUnitId: AD_CONFIG.rewardedUnitId });
-        const onClose = async (res) => {
-          videoAd.offClose(onClose);
-          if (res && res.isEnded) {
-            try {
-              await grantOnServer();
-              resolve(true);
-            } catch (_) {
-              resolve(false);
-            }
-          } else {
-            uni.showToast({ title: '需看完视频才能解锁哦', icon: 'none' });
-            resolve(false);
-          }
-        };
-        const onError = () => {
-          videoAd.offError(onError);
-          uni.showToast({ title: '暂无合适广告，稍后再试', icon: 'none' });
-          resolve(false);
-        };
-        videoAd.onClose(onClose);
-        videoAd.onError(onError);
-        videoAd.show().catch(() => {
-          videoAd.load().then(() => videoAd.show()).catch(() => resolve(false));
-        });
-      } catch (_) {
-        resolve(false);
-      }
-    });
+  } catch (err) {
+    uni.showToast({ title: err.message || '解锁失败', icon: 'none' });
+    return false;
   }
-  // #endif
+}
 
-  // 测试/开发阶段（未填写流量主 adUnitId 时）：提供模拟激励视频体验闭环
-  return new Promise((resolve) => {
-    uni.showModal({
-      title: `解锁「${label}」`,
-      content: '观看一段激励视频即可免费解锁本项特权 6 小时（当前为测试环境，点击确认即可模拟看完并体验完整解锁流程）。',
-      confirmText: '模拟解锁',
-      cancelText: '暂不',
-      success: async (res) => {
-        if (!res.confirm) return resolve(false);
-        try {
-          await grantOnServer();
-          resolve(true);
-        } catch (err) {
-          uni.showToast({ title: err.message || '解锁失败', icon: 'none' });
-          resolve(false);
-        }
-      }
-    });
+/**
+ * 方案 A：看一段激励视频，免费赞助本场全桌免广告（默认 3 小时）
+ * 同时适配 iOS（规避 2.5.13 虚拟支付）与安卓免费牌友变现
+ */
+export async function requestRoomAdFreeByVideo(roomCode) {
+  const hours = Number(authState.monetization?.adRewardRoomHours) || 3;
+  const watched = await watchRewardedVideo({
+    title: '🎬 免费赞助全桌免广告',
+    desc: `观看一段激励视频，即可免费为本桌全员开启 ${hours} 小时免广告 + 触发全桌霸屏荣誉横幅`
   });
+  if (!watched) return { ok: false, cancelled: true };
+
+  const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode)}/ad-free`, 'POST', {
+    actorId: authState.playerId,
+    mode: 'ad_reward'
+  });
+  return { ok: true, mode: 'ad_reward', hours, room: res?.room || null };
 }

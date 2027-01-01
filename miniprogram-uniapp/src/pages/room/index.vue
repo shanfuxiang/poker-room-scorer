@@ -360,7 +360,7 @@
                 </view>
               </view>
               <view class="vq-more-row" @tap="showAllQuickTaunts = !showAllQuickTaunts">
-                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }} · v1.3.6</text>
+                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }} · v1.4.0</text>
               </view>
             </view>
 
@@ -1018,23 +1018,49 @@
       </view>
     </view>
 
-    <!-- MODAL: 1.9元 ROOM AD-FREE PASS -->
+    <!-- MODAL: WHOLE-TABLE AD-FREE SPONSOR (A+B Dual Engine) -->
     <view v-if="showAdFreeModal && room" class="modal-mask" @tap="showAdFreeModal = false">
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">👑 单晚全桌免广告卡</text>
+          <text class="modal-title">👑 全桌免广告赞助卡</text>
           <text class="modal-close" @tap="showAdFreeModal = false">✕</text>
         </view>
         <view class="adfree-hero">
-          <text class="adfree-price">{{ isVip ? 'VIP 免费赞助' : PRICING.roomAdFreePrice }}</text>
-          <text class="adfree-desc">{{ PRICING.roomAdFreeDesc }}</text>
+          <text class="adfree-price">
+            {{ isVip ? 'VIP 免费赞助' : canCashPay ? PRICING.roomAdFreePrice : '免费赞助' }}
+          </text>
+          <text class="adfree-desc">
+            {{
+              isVip
+                ? '您是尊贵 VIP，可直接免费为全桌开启 12 小时免广告 + 金色霸屏荣誉'
+                : canCashPay
+                  ? PRICING.roomAdFreeDesc
+                  : `观看一段激励视频即可为全桌免费开启 ${adRewardHours} 小时免广告 + 金色霸屏荣誉`
+            }}
+          </text>
         </view>
-        <button class="btn-gold" @tap="activateRoomAdFree">
-          {{ isVip ? '👑 使用 VIP 特权立即赞助全桌' : '✨ 立即赞助本场全桌免广告' }}
+        <button v-if="isVip" class="btn-gold" @tap="activateRoomAdFree">
+          👑 使用 VIP 特权立即赞助全桌（12小时）
         </button>
+        <template v-else>
+          <button v-if="canCashPay" class="btn-gold" @tap="activateRoomAdFree">
+            {{ sqbLive ? `💰 ${PRICING.roomAdFreePrice} 微信支付赞助全桌（12小时）` : `✨ ${PRICING.roomAdFreePrice} 立即赞助全桌（12小时）` }}
+          </button>
+          <button class="btn-soft-brand-full ad-video-btn" @tap="sponsorRoomByVideo">
+            🎬 看激励视频免费赞助全桌（{{ adRewardHours }}小时）
+          </button>
+        </template>
         <text class="footnote">
-          {{ authState.wechatPayEnabled ? '由微信支付安全结算' : '当前为体验测试模式，点击即可模拟赞助并触发全桌金色霸屏' }}
+          {{
+            isVip
+              ? 'VIP 无限次免费赞助好友房间全桌免广告'
+              : canCashPay
+                ? sqbLive
+                  ? '支持微信支付直接赞助 12 小时，或看视频免费赞助 3 小时'
+                  : '收钱吧凭证待绑定（当前可先体验模拟，或点下方看视频免费赞助）'
+                : '看完视频立即生效，全桌自动触发金色赞助横幅与霸屏播报'
+          }}
         </text>
       </view>
     </view>
@@ -1162,7 +1188,8 @@ import {
   uploadLocalAvatarFile
 } from '../../utils/api';
 import { RoomSocket } from '../../utils/ws';
-import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
+import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock, requestRoomAdFreeByVideo } from '../../utils/ads';
+import { canShowCashPay, isShouqianbaLive, startUnifiedPay } from '../../utils/pay';
 
 const CHART_COLORS = [
   '#3235b8', '#e03b35', '#0e9c7f', '#c97308', '#0284c7', '#be185d',
@@ -1231,7 +1258,10 @@ const isHost = computed(() => Boolean(room.value && room.value.hostId === myId.v
 const isVip = computed(() => isVipActive());
 const takeoverUnlocked = computed(() => hasFeatureUnlock('takeover', room.value));
 const showBanner = computed(() => shouldShowBanner(room.value));
-const bannerUnitId = getBannerUnitId();
+const bannerUnitId = computed(() => getBannerUnitId());
+const canCashPay = computed(() => canShowCashPay());
+const sqbLive = computed(() => isShouqianbaLive());
+const adRewardHours = computed(() => Number(authState.monetization?.adRewardRoomHours) || 3);
 const currentTier = computed(() => SCORE_TIERS[tierIndex.value] || SCORE_TIERS[0]);
 const giveAmount = computed(() => Math.round((Number(giveAmountStr.value) || 0) * 100) / 100);
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
@@ -2800,15 +2830,38 @@ function confirmResetEpoch() {
 
 async function activateRoomAdFree() {
   try {
-    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/ad-free`, 'POST', {
-      actorId: myId.value,
-      mode: isVip.value ? 'vip' : authState.wechatPayEnabled ? 'order' : 'preview'
-    });
-    if (res?.room) room.value = res.room;
+    if (isVip.value) {
+      const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/ad-free`, 'POST', {
+        actorId: myId.value,
+        mode: 'vip'
+      });
+      if (res?.room) room.value = res.room;
+      showAdFreeModal.value = false;
+      uni.showToast({ title: 'VIP 赞助全桌免广告已生效！', icon: 'success' });
+      return;
+    }
+
+    const res = await startUnifiedPay({ sku: 'room_ad_free', roomCode: roomCode.value });
+    if (!res?.ok) return;
+    if (res.room) room.value = res.room;
     showAdFreeModal.value = false;
-    uni.showToast({ title: '全桌免广告已生效！', icon: 'success' });
+    if (res.paid) {
+      uni.showToast({ title: '全桌免广告已生效！', icon: 'success' });
+    }
   } catch (err) {
     uni.showToast({ title: err.message || '开启失败', icon: 'none' });
+  }
+}
+
+async function sponsorRoomByVideo() {
+  try {
+    const res = await requestRoomAdFreeByVideo(roomCode.value);
+    if (!res?.ok) return;
+    if (res.room) room.value = res.room;
+    showAdFreeModal.value = false;
+    uni.showToast({ title: `已免费赞助全桌 ${res.hours || 3} 小时免广告！`, icon: 'success' });
+  } catch (err) {
+    uni.showToast({ title: err.message || '免费赞助失败', icon: 'none' });
   }
 }
 
@@ -4298,5 +4351,9 @@ function openPoster() {
   font-size: 24rpx;
   font-weight: 800;
   color: #ffffff;
+}
+
+.ad-video-btn {
+  margin-top: 16rpx;
 }
 </style>
