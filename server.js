@@ -835,67 +835,70 @@ const TTS_TIMBRE_VOICES = {
   shaanxi: { voice: 'zh-CN-shaanxi-XiaoniNeural', rate: '+8%', pitch: '' },
   xiaoxiao: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
 };
-// 6 selectable "Apple iOS Eddy / Quirky Male" DSP & dialect presets, live-switchable without re-uploading Mini Program!
+// 6 Apple "婷婷 (zh-CN)" matched & popular poker presets, live-switchable via /tts-lab without re-uploading Mini Program!
 const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/bin/ffmpeg';
 const ttsPresetFile = path.join(dataDir, 'tts_preset.json');
+const TINGTING_PACK_PITCH = {
+  jianghu: { p: 1.05, t: 1.03 },
+  roast: { p: 1.14, t: 1.01 },
+  drama: { p: 1.12, t: 1.01 },
+  hype: { p: 0.90, t: 1.12 },
+  classic: { p: 1.00, t: 1.08 }
+};
 const TTS_APPLE_PRESETS = {
-  eddy_formant: {
-    id: 'eddy_formant',
-    name: '① 电子共振腔（最像 iOS Eddy）',
-    desc: 'FFT 电子声码器融合男声，带经典电子嗡鸣感',
-    voice: 'zh-CN-YunxiNeural',
-    rate: '+8%',
-    pitch: '',
-    filterComplex:
-      "[0:a]asplit=2[a][b];[a]afftfilt=real='hypot(re,im)':imag='0':win_size=256[rob];[b]asetrate=24000*1.08,aresample=24000,atempo=0.96[dry];[rob][dry]amix=inputs=2:weights=0.58 0.42,highpass=f=120,lowpass=f=5400,volume=1.65"
+  tingting_classic: {
+    id: 'tingting_classic',
+    name: '① 高仿苹果婷婷（经典拼接原味）',
+    desc: '经典拼接中性女声 + 复刻苹果 1.12 倍变调与清脆频段（最接近婷婷！）',
+    engineType: 'baidu',
+    spd: 5,
+    packDynamicTingting: true
   },
-  eddy_metallic: {
-    id: 'eddy_metallic',
-    name: '② 金属机械搞怪男声',
-    desc: '强金属 Flanger 共振 + 俏皮变调，机器人吐槽味十足',
-    voice: 'zh-CN-YunyangNeural',
-    rate: '+8%',
-    pitch: '',
+  tingting_hi: {
+    id: 'tingting_hi',
+    name: '② 高仿苹果婷婷（高清清脆女声）',
+    desc: '晓晓清脆升调 + 苹果中高频润色，字正腔圆不发闷',
+    voice: 'zh-CN-XiaoxiaoNeural',
+    rate: '+11%',
+    pitch: '+10Hz',
     ffmpegFilter:
-      'asetrate=24000*1.09,aresample=24000,atempo=1.02,flanger=delay=3:depth=2.6:regen=58:speed=3,equalizer=f=1400:t=q:w=2:g=6,highpass=f=150,lowpass=f=5000,volume=1.25'
+      'asetrate=24000*1.04,aresample=24000,atempo=1.01,highpass=f=200,equalizer=f=2900:t=q:w=1.6:g=4,volume=1.15'
   },
-  eddy_retro: {
-    id: 'eddy_retro',
-    name: '③ 复古牌室大喇叭电子腔',
-    desc: '9-bit 复古电子合成颗粒感 + 轻回响，辨识度拉满',
-    voice: 'zh-CN-YunxiNeural',
-    rate: '+8%',
-    pitch: '',
-    ffmpegFilter:
-      'asetrate=24000*1.05,aresample=24000,atempo=1.04,highpass=f=300,lowpass=f=3600,acrusher=bits=9:mode=log:aa=1,aecho=0.85:0.8:6:0.35,volume=1.35'
-  },
-  eddy_cartoon: {
-    id: 'eddy_cartoon',
-    name: '④ 搞怪少年戏精男声',
-    desc: '活泼少年音 + 轻升调，说热梗特别欠揍好笑',
-    voice: 'zh-CN-YunxiaNeural',
-    rate: '+10%',
-    pitch: '+6Hz'
-  },
-  eddy_taiwan: {
-    id: 'eddy_taiwan',
-    name: '⑤ 搞笑台湾腔男声（云哲）',
-    desc: '天然呆萌台湾腔男声，念阴阳怪气台词笑果翻倍',
-    voice: 'zh-TW-YunJheNeural',
+  tingting_siri: {
+    id: 'tingting_siri',
+    name: '③ 苹果 Siri 风格清亮女声',
+    desc: '干净利落的苹果语音助手腔调，念金句特别有喜感',
+    voice: 'zh-TW-HsiaoYuNeural',
     rate: '+12%',
+    pitch: '+8Hz'
+  },
+  tingting_lively: {
+    id: 'tingting_lively',
+    name: '④ 俏皮损友女声（晓伊高能）',
+    desc: '语速轻快活泼，互怼与热梗氛围拉满',
+    voice: 'zh-CN-XiaoyiNeural',
+    rate: '+13%',
+    pitch: '+8Hz'
+  },
+  tingting_dongbei: {
+    id: 'tingting_dongbei',
+    name: '⑤ 爆笑东北话女声（晓北）',
+    desc: '自带喜剧buff，牌桌吐槽笑果翻倍',
+    voice: 'zh-CN-liaoning-XiaobeiNeural',
+    rate: '+8%',
     pitch: ''
   },
-  eddy_hk: {
-    id: 'eddy_hk',
-    name: '⑥ 港片牌神粤语男声（云龙）',
-    desc: '经典港片棋牌氛围男声，气场自带喜剧感',
-    voice: 'zh-HK-WanLungNeural',
+  male_yunxi: {
+    id: 'male_yunxi',
+    name: '⑥ 抖音爆款阳光男声（云希）',
+    desc: '清爽自然高人气男声备选',
+    voice: 'zh-CN-YunxiNeural',
     rate: '+10%',
     pitch: ''
   }
 };
 
-let activeApplePreset = 'eddy_formant';
+let activeApplePreset = 'tingting_classic';
 try {
   if (fs.existsSync(ttsPresetFile)) {
     const saved = JSON.parse(fs.readFileSync(ttsPresetFile, 'utf8'));
@@ -942,6 +945,29 @@ function applyFfmpegFilter(inFile, outFile, packCfg) {
       }
     );
   });
+}
+
+async function synthesizeBaiduWithFilter(text, spd, ffmpegFilter) {
+  const rawBuf = await synthesizeBaiduTts(text, spd);
+  if (!ffmpegFilter) return rawBuf;
+  const id = crypto.randomBytes(6).toString('hex');
+  const tmpFile = path.join(os.tmpdir(), `poker_bd_${id}.mp3`);
+  const fxFile = path.join(os.tmpdir(), `poker_bd_${id}_fx.mp3`);
+  const cleanup = () => {
+    fs.promises.unlink(tmpFile).catch(() => {});
+    fs.promises.unlink(fxFile).catch(() => {});
+  };
+  try {
+    await fs.promises.writeFile(tmpFile, rawBuf);
+    await applyFfmpegFilter(tmpFile, fxFile, { ffmpegFilter });
+    const out = await fs.promises.readFile(fxFile);
+    cleanup();
+    return out && out.length >= 200 ? out : rawBuf;
+  } catch (err) {
+    console.warn('Baidu ffmpeg filter fallback:', err.message);
+    cleanup();
+    return rawBuf;
+  }
 }
 
 function synthesizeEdgeTts(text, packCfg) {
@@ -1006,10 +1032,10 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
   let keyPrefix;
   if (TTS_APPLE_PRESETS[voiceOverride]) {
     cfg = TTS_APPLE_PRESETS[voiceOverride];
-    keyPrefix = voiceOverride;
+    keyPrefix = cfg.packDynamicTingting ? `${voiceOverride}_${packKey}` : voiceOverride;
   } else if (voiceOverride === 'apple') {
-    cfg = TTS_APPLE_PRESETS[activeApplePreset] || TTS_APPLE_PRESETS.eddy_formant;
-    keyPrefix = `apple_${activeApplePreset}`;
+    cfg = TTS_APPLE_PRESETS[activeApplePreset] || TTS_APPLE_PRESETS.tingting_classic;
+    keyPrefix = cfg.packDynamicTingting ? `apple_${activeApplePreset}_${packKey}` : `apple_${activeApplePreset}`;
   } else if (TTS_TIMBRE_VOICES[voiceOverride]) {
     cfg = TTS_TIMBRE_VOICES[voiceOverride];
     keyPrefix = voiceOverride;
@@ -1027,11 +1053,17 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
 
   const work = (async () => {
     let buf = null;
-    let engine = `edge:${keyPrefix}:${cfg.voice}`;
+    let engine = cfg.engineType === 'baidu' ? `baidu-tingting:${keyPrefix}` : `edge:${keyPrefix}:${cfg.voice}`;
     try {
-      buf = await synthesizeEdgeTts(raw, cfg);
+      if (cfg.engineType === 'baidu') {
+        const curve = TINGTING_PACK_PITCH[packKey] || TINGTING_PACK_PITCH.drama;
+        const filter = `asetrate=16000*${curve.p},aresample=24000,atempo=${curve.t},equalizer=f=2800:t=q:w=1.6:g=4,highpass=f=180,volume=1.18`;
+        buf = await synthesizeBaiduWithFilter(raw, cfg.spd || 5, filter);
+      } else {
+        buf = await synthesizeEdgeTts(raw, cfg);
+      }
     } catch (edgeErr) {
-      console.warn(`Edge TTS fallback (${keyPrefix}):`, edgeErr.message);
+      console.warn(`TTS primary fallback (${keyPrefix}):`, edgeErr.message);
       engine = 'baidu-fallback';
       buf = await synthesizeBaiduTts(raw, spd);
     }
@@ -1128,11 +1160,11 @@ app.get('/tts-lab', (_req, res) => {
 </head>
 <body>
   <div class="card">
-    <h1>🎙️ 音色现场对比调音台</h1>
-    <p class="sub">先点下面听一下你苹果浏览器原声，再试听 6 种小程序搞怪男声，点「设为小程序音色」立即同步生效（无需重扫二维码）。</p>
+    <h1>🎙️ 苹果「婷婷」高仿对比调音台</h1>
+    <p class="sub">已识别到你手机原声是苹果系统内置「婷婷」(zh-CN)。因微信小程序无法调用苹果系统内置语音，下面准备了 6 套高仿婷婷与爆款音色，点「用这个」立即实时同步到小程序（无需重扫二维码）。</p>
     <div class="native-box">
-      <button class="btn-native" onclick="playNative()">📱 播放当前手机浏览器原声（并检测音色名）</button>
-      <div id="nativeInfo" class="voice-meta">点击上方按钮可自动识别你手机当前语音名…</div>
+      <button class="btn-native" onclick="playNative()">📱 播放当前手机浏览器原声（婷婷）</button>
+      <div id="nativeInfo" class="voice-meta">点击上方按钮可现场对比你手机的苹果「婷婷」原声…</div>
     </div>
   </div>
   <div class="card" id="list"></div>
@@ -1158,7 +1190,7 @@ app.get('/tts-lab', (_req, res) => {
     }
     function playPreset(id){
       audio.pause();
-      audio = new Audio('/api/tts?text=' + encodeURIComponent(SAMPLE) + '&voice=' + encodeURIComponent(id) + '&t=' + Date.now());
+      audio = new Audio('/api/tts?text=' + encodeURIComponent(SAMPLE) + '&pack=drama&voice=' + encodeURIComponent(id) + '&t=' + Date.now());
       audio.play().catch(()=>toast('播放失败请重试'));
     }
     async function usePreset(id){
