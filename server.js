@@ -1266,9 +1266,45 @@ async function synthesizeBaiduTts(text, spd) {
   return buf;
 }
 
-// Studio-clean vocal leveling chain: denoise first (no noise pumping!), gentle compression, EBU R128 loudnorm, 450ms tail pad
-const TTS_LEVELING_FILTER =
-  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=110,lowpass=f=7600,afftdn=nf=-28:nr=12:tn=1,acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80:knee=6:makeup=1,loudnorm=I=-16:TP=-1.5:LRA=5,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.45';
+// Measure exact active-speech RMS directly from 16-bit PCM WAV (<1ms) to lock every clip to -15.5 dB with ZERO noise pumping or loudnorm short-clip bugs
+function computeWavSpeechGainDb(wavBuf, targetDb = -15.5) {
+  try {
+    if (!wavBuf || wavBuf.length < 64 || wavBuf.toString('ascii', 0, 4) !== 'RIFF') return 0;
+    const dataIdx = wavBuf.indexOf(Buffer.from('data'), 12);
+    if (dataIdx < 0 || dataIdx + 8 >= wavBuf.length) return 0;
+    const start = dataIdx + 8;
+    const sampleCount = Math.floor((wavBuf.length - start) / 2);
+    if (sampleCount < 480) return 0;
+    const win = 480; // ~20ms at 24kHz
+    let sumActiveSq = 0;
+    let activeSamples = 0;
+    for (let i = 0; i + win <= sampleCount; i += win) {
+      let frameSq = 0;
+      const base = start + i * 2;
+      for (let j = 0; j < win; j++) {
+        const s = wavBuf.readInt16LE(base + j * 2) / 32768;
+        frameSq += s * s;
+      }
+      const frameRms = Math.sqrt(frameSq / win);
+      if (frameRms > 0.012) {
+        sumActiveSq += frameSq;
+        activeSamples += win;
+      }
+    }
+    if (activeSamples < 480) return 0;
+    const activeRms = Math.sqrt(sumActiveSq / activeSamples);
+    const activeDb = 20 * Math.log10(activeRms + 1e-9);
+    const gain = targetDb - activeDb;
+    return Math.max(-8, Math.min(18, Math.round(gain * 10) / 10));
+  } catch (_) {
+    return 0;
+  }
+}
+
+function buildTtsLevelingFilter(gainDb = 0) {
+  const g = Number.isFinite(gainDb) ? gainDb.toFixed(1) : '0.0';
+  return `silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=85,volume=${g}dB,acompressor=threshold=-16dB:ratio=3:attack=5:release=80:knee=6:makeup=0,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.45`;
+}
 
 function prepareCosyVoiceText(text) {
   let s = String(text || '').trim();
@@ -1291,8 +1327,9 @@ async function normalizeTtsBuffer(rawBuf, inputExt = 'mp3') {
     fs.promises.unlink(tmpOut).catch(() => {});
   };
   try {
+    const gainDb = inputExt === 'wav' ? computeWavSpeechGainDb(rawBuf, -15.5) : 0;
     await fs.promises.writeFile(tmpIn, rawBuf);
-    await applyFfmpegFilter(tmpIn, tmpOut, { ffmpegFilter: TTS_LEVELING_FILTER });
+    await applyFfmpegFilter(tmpIn, tmpOut, { ffmpegFilter: buildTtsLevelingFilter(gainDb) });
     const leveled = await fs.promises.readFile(tmpOut);
     cleanup();
     return leveled && leveled.length >= 200 ? leveled : rawBuf;
@@ -1351,7 +1388,8 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
     cfg = TTS_PACK_VOICES[packKey];
     keyPrefix = packKey;
   }
-  const cacheKey = `${keyPrefix}:${raw}`;
+  const sfVer = cfg.engineType === 'siliconflow' && SILICONFLOW_VOICE_URI ? `_${SILICONFLOW_VOICE_URI.slice(-8)}` : '';
+  const cacheKey = `${keyPrefix}${sfVer}:${raw}`;
   const cached = ttsAudioCache.get(cacheKey);
   if (cached) return cached;
 
