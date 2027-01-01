@@ -852,20 +852,22 @@
         </view>
         <view class="seat-cap-box" v-if="isHost">
           <view class="seat-cap-head">
-            <text class="set-t">牌桌座位数（随时扩容）</text>
+            <text class="set-t">牌桌座位数（左右滑随时扩容）</text>
             <text class="seat-cap-meta">当前 {{ room.seats.length }}/{{ room.maxSeats || 4 }} 人</text>
           </view>
-          <view class="seat-cap-grid">
-            <view
-              v-for="n in [2, 3, 4, 5, 6, 7, 8, 9, 10, 12]"
-              :key="'cap-' + n"
-              class="seat-cap-btn"
-              :class="{ active: (room.maxSeats || 4) === n, disabled: n < room.seats.length }"
-              @tap="changeMaxSeats(n)"
-            >
-              <text>{{ n }}人</text>
+          <scroll-view scroll-x class="seat-cap-scroll" :show-scrollbar="false">
+            <view class="seat-cap-row">
+              <view
+                v-for="n in [2, 3, 4, 5, 6, 7, 8, 9, 10, 12]"
+                :key="'cap-' + n"
+                class="seat-cap-btn"
+                :class="{ active: (room.maxSeats || 4) === n, disabled: n < room.seats.length }"
+                @tap="changeMaxSeats(n)"
+              >
+                <text>{{ n }}人</text>
+              </view>
             </view>
-          </view>
+          </scroll-view>
         </view>
         <view class="setting-actions" v-if="isHost">
           <button class="btn-soft-brand-full" @tap="addVirtualSeat">+ 添加线下代记座位</button>
@@ -3115,8 +3117,9 @@ function openPoster() {
 .seat-cap-box { padding: 18rpx 0; border-bottom: 1rpx solid var(--border-soft); }
 .seat-cap-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
 .seat-cap-meta { font-size: 22rpx; font-weight: 700; color: var(--brand); }
-.seat-cap-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10rpx; }
-.seat-cap-btn { height: 64rpx; border-radius: 16rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); color: var(--ink); font-size: 23rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.seat-cap-scroll { width: 100%; white-space: nowrap; }
+.seat-cap-row { display: inline-flex; gap: 10rpx; padding-bottom: 2rpx; }
+.seat-cap-btn { width: 104rpx; height: 64rpx; flex-shrink: 0; border-radius: 16rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); color: var(--ink); font-size: 23rpx; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .seat-cap-btn.active { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 .seat-cap-btn.disabled { opacity: 0.35; }
 .setting-actions { margin-top: 22rpx; display: flex; flex-direction: column; gap: 14rpx; }

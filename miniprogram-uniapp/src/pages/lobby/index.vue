@@ -93,24 +93,26 @@
           </view>
         </scroll-view>
 
-        <!-- EXACT 1:1 SEAT COUNT PRESETS -->
+        <!-- SINGLE-ROW HORIZONTAL SWIPEABLE SEAT COUNT PRESETS (2~12) -->
         <view class="seat-section">
           <view class="seat-label-row">
-            <text class="field-label mb0">开桌人数（按人数自动围坐排位）</text>
+            <text class="field-label mb0">开桌人数（左右滑动可选 2~12 人）</text>
             <text class="brand-val">{{ maxSeats }} 人桌</text>
           </view>
-          <view class="seat-grid">
-            <view
-              v-for="sp in SEAT_PRESETS"
-              :key="sp.count"
-              class="seat-preset"
-              :class="{ active: maxSeats === sp.count }"
-              @tap="pickSeats(sp.count)"
-            >
-              <text class="sp-main">{{ sp.label }}</text>
-              <text class="sp-sub">{{ sp.sub }}</text>
+          <scroll-view scroll-x class="seat-scroll" :show-scrollbar="false">
+            <view class="seat-row">
+              <view
+                v-for="sp in SEAT_PRESETS"
+                :key="sp.count"
+                class="seat-preset"
+                :class="{ active: maxSeats === sp.count }"
+                @tap="pickSeats(sp.count)"
+              >
+                <text class="sp-main">{{ sp.label }}</text>
+                <text class="sp-sub">{{ sp.sub }}</text>
+              </view>
             </view>
-          </view>
+          </scroll-view>
         </view>
 
         <button class="btn-brand" :loading="creating" @tap="handleCreateRoom">
@@ -855,21 +857,29 @@ async function activateVip(plan) {
   color: var(--brand);
 }
 
-.seat-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 10rpx;
+.seat-scroll {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.seat-row {
+  display: inline-flex;
+  gap: 12rpx;
+  padding: 2rpx 2rpx 4rpx;
 }
 
 .seat-preset {
-  padding: 14rpx 4rpx;
-  border-radius: 20rpx;
+  width: 112rpx;
+  flex-shrink: 0;
+  padding: 16rpx 6rpx;
+  border-radius: 22rpx;
   background: var(--surface-subtle);
   border: 3rpx solid var(--border-soft);
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 2rpx;
+  justify-content: center;
+  gap: 4rpx;
 }
 
 .seat-preset.active {
