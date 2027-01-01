@@ -522,18 +522,20 @@
           </view>
 
           <view class="timbre-section">
-            <text class="sub-label">🎙️ 播报音色（点一下立刻试听切换）：</text>
-            <view class="timbre-row">
-              <view
-                v-for="tb in VOICE_TIMBRES"
-                :key="tb.id"
-                class="tag-chip"
-                :class="{ active: voiceTimbreId === tb.id }"
-                @tap="setVoiceTimbre(tb.id)"
-              >
-                <text>{{ tb.label }}</text>
+            <text class="sub-label">🎙️ 播报音色（左右滑 · 点一下立刻试听）：</text>
+            <scroll-view scroll-x class="timbre-scroll" :show-scrollbar="false">
+              <view class="timbre-row">
+                <view
+                  v-for="tb in VOICE_TIMBRES"
+                  :key="tb.id"
+                  class="tag-chip timbre-chip"
+                  :class="{ active: voiceTimbreId === tb.id }"
+                  @tap="setVoiceTimbre(tb.id)"
+                >
+                  <text>{{ tb.label }}</text>
+                </view>
               </view>
-            </view>
+            </scroll-view>
           </view>
 
           <view class="voice-list">
@@ -3044,7 +3046,9 @@ function openPoster() {
 .voice-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
 .vt-left { flex: 1; min-width: 0; }
 .timbre-section { margin: 6rpx 0 18rpx; }
-.timbre-row { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.timbre-scroll { width: 100%; white-space: nowrap; }
+.timbre-row { display: inline-flex; gap: 10rpx; padding-bottom: 4rpx; }
+.timbre-chip { flex-shrink: 0; }
 .voice-list { display: flex; flex-direction: column; gap: 14rpx; }
 .voice-card { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 3rpx solid var(--border-soft); }
 .voice-card.active { border-color: var(--brand); background: var(--brand-soft); }

@@ -832,7 +832,16 @@ const TTS_TIMBRE_VOICES = {
   yunyang: { voice: 'zh-CN-YunyangNeural', rate: '+8%', pitch: '' },
   yunxia: { voice: 'zh-CN-YunxiaNeural', rate: '+8%', pitch: '+3Hz' },
   xiaobei: { voice: 'zh-CN-liaoning-XiaobeiNeural', rate: '+6%', pitch: '' },
+  shaanxi: { voice: 'zh-CN-shaanxi-XiaoniNeural', rate: '+8%', pitch: '' },
   xiaoxiao: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
+};
+// Mimics iPhone Safari speechSynthesis pack-specific speed & pitch shifts (quirky, crisp, expressive)
+const TTS_APPLE_PACK_VOICES = {
+  jianghu: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '+6Hz' },
+  roast: { voice: 'zh-CN-XiaoyiNeural', rate: '+15%', pitch: '+14Hz' },
+  drama: { voice: 'zh-CN-XiaoyiNeural', rate: '+13%', pitch: '+12Hz' },
+  hype: { voice: 'zh-CN-XiaoyiNeural', rate: '+6%', pitch: '-12Hz' },
+  classic: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '' }
 };
 const TTS_PREWARM_SAMPLES = [
   { pack: 'jianghu', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
@@ -888,10 +897,20 @@ async function synthesizeBaiduTts(text, spd) {
 }
 
 async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
-  const timbreKey = TTS_TIMBRE_VOICES[voiceOverride] ? voiceOverride : '';
   const packKey = TTS_PACK_VOICES[packId] ? packId : 'jianghu';
-  const cfg = timbreKey ? TTS_TIMBRE_VOICES[timbreKey] : TTS_PACK_VOICES[packKey];
-  const cacheKey = `${timbreKey || packKey}:${raw}`;
+  let cfg;
+  let keyPrefix;
+  if (voiceOverride === 'apple') {
+    cfg = TTS_APPLE_PACK_VOICES[packKey] || TTS_APPLE_PACK_VOICES.jianghu;
+    keyPrefix = `apple_${packKey}`;
+  } else if (TTS_TIMBRE_VOICES[voiceOverride]) {
+    cfg = TTS_TIMBRE_VOICES[voiceOverride];
+    keyPrefix = voiceOverride;
+  } else {
+    cfg = TTS_PACK_VOICES[packKey];
+    keyPrefix = packKey;
+  }
+  const cacheKey = `${keyPrefix}:${raw}`;
   const cached = ttsAudioCache.get(cacheKey);
   if (cached) return cached;
 
@@ -905,7 +924,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
     try {
       buf = await synthesizeEdgeTts(raw, cfg);
     } catch (edgeErr) {
-      console.warn(`Edge TTS fallback (${timbreKey || packKey}):`, edgeErr.message);
+      console.warn(`Edge TTS fallback (${keyPrefix}):`, edgeErr.message);
       engine = 'baidu-fallback';
       buf = await synthesizeBaiduTts(raw, spd);
     }

@@ -8,10 +8,12 @@ const TIMBRE_KEY = 'poker_mp_voice_timbre_v2';
 
 export const VOICE_TIMBRES = [
   { id: 'auto', label: '🎭 随风格男声' },
+  { id: 'apple', label: '🍎 苹果同款腔' },
   { id: 'yunxi', label: '👨 阳光男·云希' },
   { id: 'yunjian', label: '🔥 热血男·云健' },
   { id: 'yunyang', label: '🎙️ 磁性男·云扬' },
   { id: 'xiaobei', label: '🤪 东北女·晓北' },
+  { id: 'shaanxi', label: '🌶️ 陕西话·晓妮' },
   { id: 'xiaoxiao', label: '👩 甜美女·晓晓' }
 ];
 
@@ -280,6 +282,8 @@ export function setVoiceTimbre(id) {
 
 export function previewVoicePack(id) {
   const pack = VOICE_PACKS.find((p) => p.id === id) || VOICE_PACKS[0];
+  const sfxMap = { hype: 'fanfare', roast: 'dice', drama: 'fanfare', jianghu: 'score', classic: 'tap' };
+  playSfx(sfxMap[pack.id] || 'tap');
   const cursor = sampleCursor[pack.id] || 0;
   const line = pack.samples[cursor % pack.samples.length];
   sampleCursor[pack.id] = (cursor + 1) % pack.samples.length;
