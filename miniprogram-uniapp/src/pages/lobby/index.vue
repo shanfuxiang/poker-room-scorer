@@ -1,191 +1,241 @@
 <template>
-  <view class="page">
-    <!-- Top Brand Hero -->
-    <view class="hero">
-      <view class="hero-row">
-        <view class="brand-badge">♠</view>
-        <view class="hero-title-wrap">
-          <text class="hero-title">牌桌记分宝</text>
-          <text class="hero-sub">多人实时同步 · 纯净桌游积分工具</text>
-        </view>
-        <view class="vip-pill" :class="{ active: isVip }" @tap="openVipModal">
-          <text>{{ isVip ? '👑 VIP' : '✨ 特权' }}</text>
-        </view>
+  <view class="page" :class="'theme-' + currentTheme">
+    <!-- LUXURY HERO HEADER (1:1 FROM ORIGINAL H5) -->
+    <view class="hero-header">
+      <view class="hero-cards">
+        <view class="deco-card c1"><text>♠A</text></view>
+        <view class="deco-card c2"><text>♥K</text></view>
       </view>
-      <view class="iso-strip">
-        <text class="iso-dot" :class="{ ok: authState.ready }"></text>
-        <text class="iso-text">
-          {{ authState.mode === 'wechat' ? '微信 OpenID 独立账号 · 换机云端同步' : '测试账号隔离模式 · 已云端同步资料与房号' }}
-        </text>
-      </view>
-    </view>
-
-    <!-- Personal Profile Card -->
-    <view class="card">
-      <view class="card-head">
-        <text class="card-title">我的牌桌名片</text>
-        <text class="card-hint">自动云端保存</text>
-      </view>
-      <view class="profile-row">
-        <view class="avatar-box" :style="{ background: currentAvatar.bg }" @tap="showAvatarPicker = true">
-          <text class="avatar-emoji">{{ currentAvatar.emoji }}</text>
-          <view class="avatar-edit">换</view>
-        </view>
-        <view class="name-input-wrap">
-          <input
-            class="name-input"
-            v-model="nickname"
-            maxlength="16"
-            placeholder="输入你的牌桌昵称"
-            placeholder-style="color: #64748b"
-            @blur="handleSaveProfile"
-          />
-          <view class="dice-btn" @tap="rollNickname">🎲</view>
-        </view>
-      </view>
-    </view>
-
-    <!-- Create Room Card -->
-    <view class="card">
-      <view class="card-head">
-        <text class="card-title">开新牌桌</text>
-        <text class="card-hint">支持 2~8 人实时联机</text>
-      </view>
-      <view class="seat-picker">
-        <view
-          v-for="n in [2, 3, 4, 5, 6, 7, 8]"
-          :key="n"
-          class="seat-chip"
-          :class="{ active: maxSeats === n }"
-          @tap="maxSeats = n"
-        >
-          <text>{{ n }}人</text>
-        </view>
-      </view>
-      <button class="btn-primary" :loading="creating" @tap="handleCreateRoom">
-        ♠ 创建 {{ maxSeats }} 人记分房间
-      </button>
-    </view>
-
-    <!-- Join Room Card -->
-    <view class="card">
-      <view class="card-head">
-        <text class="card-title">加入牌友房间</text>
-        <text class="paste-link" @tap="pasteRoomCode">📋 粘贴识别房号</text>
-      </view>
-      <view class="join-row">
-        <input
-          class="code-input"
-          v-model="joinCode"
-          type="number"
-          maxlength="8"
-          placeholder="输入 8 位房间号"
-          placeholder-style="color: #64748b"
-        />
-        <button class="btn-join" :loading="joining" @tap="handleJoinRoom(joinCode)">加入</button>
-      </view>
-    </view>
-
-    <!-- Cloud-Synced Recent Rooms -->
-    <view class="card" v-if="authState.recentRooms.length > 0">
-      <view class="card-head">
-        <text class="card-title">最近参与的牌桌</text>
-        <text class="paste-link" @tap="handleRefreshMe">↻ 刷新</text>
-      </view>
-      <view class="recent-list">
-        <view
-          v-for="item in authState.recentRooms"
-          :key="item.roomCode"
-          class="recent-item"
-          @tap="handleJoinRoom(item.roomCode)"
-        >
-          <view class="recent-left">
-            <view class="recent-name-row">
-              <text class="recent-name">{{ item.name }}</text>
-              <text v-if="item.adFreeActive" class="badge-gold">免广告</text>
-              <text v-if="item.isHost" class="badge-blue">房主</text>
-            </view>
-            <text class="recent-meta">
-              房号 {{ item.roomCode }} · {{ item.seatCount }}/{{ item.maxSeats }}人 · 第{{ item.epoch }}轮 · {{ item.txCount }}笔
-            </text>
+      <view class="hero-top">
+        <view class="hero-left">
+          <view class="glass-pill">
+            <text class="pill-dot" :class="{ ok: authState.ready }"></text>
+            <text>{{ authState.mode === 'wechat' ? '微信独立账号 · 扫码实时联机' : '云端账号隔离 · 扫码实时联机' }}</text>
           </view>
-          <view class="recent-right">
-            <text class="recent-score" :class="item.myScore > 0 ? 'pos' : item.myScore < 0 ? 'neg' : ''">
-              {{ item.myScore > 0 ? '+' + item.myScore : item.myScore }}
-            </text>
-            <text class="recent-enter">进入 ›</text>
+          <text class="hero-title">多人打牌记分</text>
+          <text class="hero-sub">多人数围坐牌桌 · 40款抽象表情包 · 弱网防丢分</text>
+        </view>
+        <view class="hero-right">
+          <view class="icon-circle" @tap="onCycleTheme">🎨</view>
+          <view class="vip-chip" :class="{ active: isVip }" @tap="showVipModal = true">
+            <text>{{ isVip ? '👑 VIP' : '✨ 特权' }}</text>
           </view>
         </view>
       </view>
     </view>
 
-    <!-- Traffic Master Banner Slot (auto-hidden for VIP) -->
-    <view v-if="showBanner" class="ad-slot">
-      <!-- #ifdef MP-WEIXIN -->
-      <ad v-if="bannerUnitId" :unit-id="bannerUnitId" ad-type="banner" />
-      <!-- #endif -->
-      <view v-if="!bannerUnitId" class="ad-placeholder" @tap="openVipModal">
-        <text class="ad-tag">广告位预留</text>
-        <text class="ad-desc">开通流量主后自动展示微信 Banner · VIP 永久免广告</text>
-      </view>
-    </view>
-
-    <!-- Avatar Picker Modal -->
-    <view v-if="showAvatarPicker" class="modal-mask" @tap="showAvatarPicker = false">
-      <view class="modal-sheet" @tap.stop>
-        <view class="modal-head">
-          <text class="modal-title">选择你的牌桌头像</text>
-          <text class="modal-close" @tap="showAvatarPicker = false">✕</text>
-        </view>
-        <view class="avatar-grid">
-          <view
-            v-for="av in AVATAR_LIST"
-            :key="av.id"
-            class="av-option"
-            :class="{ selected: avatarId === av.id }"
-            @tap="selectAvatar(av)"
+    <!-- MAIN CONTENT WITH FLOATING OVERLAP KPI BRIDGE -->
+    <view class="main-wrap">
+      <view class="kpi-bridge">
+        <!-- Profile Row (WeChat Native Avatar + Nickname + Random Dice) -->
+        <view class="profile-row">
+          <button
+            class="avatar-btn"
+            open-type="chooseAvatar"
+            @chooseavatar="onChooseWxAvatar"
+            @tap="onTapAlbumFallback"
           >
-            <view class="av-circle" :style="{ background: av.bg }">
-              <text class="av-emoji">{{ av.emoji }}</text>
-              <text v-if="av.premium && !avatarUnlocked" class="av-lock">🔒</text>
+            <image class="avatar-img" :src="avatarSrc" mode="aspectFill" />
+            <view class="avatar-cap"><text>相册/微信</text></view>
+          </button>
+          <view class="name-col">
+            <text class="field-label">我的牌桌昵称（下次打开自动记住）</text>
+            <view class="name-row">
+              <input
+                class="name-input"
+                type="nickname"
+                v-model="nickname"
+                maxlength="16"
+                placeholder="输入昵称（如：祥、林66）"
+                placeholder-style="color: #94a3b8"
+                @blur="handleSaveProfile"
+                @change="onNicknameChange"
+              />
+              <view class="dice-btn" @tap="rollNickname">🎲</view>
             </view>
-            <text class="av-label">{{ av.label }}</text>
           </view>
+        </view>
+
+        <!-- Inline Original 40-Meme Visual Avatar Gallery -->
+        <view class="gallery-wrap">
+          <view class="gallery-bar">
+            <view class="cat-tabs">
+              <view
+                v-for="cat in AVATAR_CATEGORIES"
+                :key="cat.id"
+                class="cat-tab"
+                :class="{ active: avCategory === cat.id }"
+                @tap="avCategory = cat.id"
+              >
+                <text>{{ cat.label }}</text>
+              </view>
+            </view>
+            <view class="gallery-acts">
+              <view class="mini-chip" @tap="rollAvatar">🎲 随机</view>
+              <view class="mini-chip accent" @tap="pickFromAlbum">📷 相册</view>
+            </view>
+          </view>
+
+          <scroll-view scroll-x class="av-scroll" show-scrollbar="false">
+            <view class="av-row">
+              <view
+                v-for="av in visibleAvatars"
+                :key="av.id"
+                class="av-item"
+                :class="{ selected: avatarId === av.id }"
+                @tap="selectAvatar(av)"
+              >
+                <view class="av-thumb-box">
+                  <image class="av-thumb" :src="`/static/memes/${av.file}`" mode="aspectFill" />
+                  <text v-if="av.premium && !avatarUnlocked" class="av-lock">🔒</text>
+                </view>
+                <text class="av-name">{{ av.label }}</text>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+
+        <!-- Seat Presets (1:1 from original H5) -->
+        <view class="seat-section">
+          <view class="seat-label-row">
+            <text class="field-label">开桌人数（按人数自动围坐排位）</text>
+            <text class="brand-val">{{ maxSeats }} 人桌</text>
+          </view>
+          <view class="seat-grid">
+            <view
+              v-for="sp in SEAT_PRESETS"
+              :key="sp.count"
+              class="seat-preset"
+              :class="{ active: maxSeats === sp.count }"
+              @tap="maxSeats = sp.count"
+            >
+              <text class="sp-main">{{ sp.label }}</text>
+              <text class="sp-sub">{{ sp.sub }}</text>
+            </view>
+          </view>
+        </view>
+
+        <button class="btn-brand" :loading="creating" @tap="handleCreateRoom">
+          ♠ 开 {{ maxSeats }} 人桌（实时联机）
+        </button>
+      </view>
+
+      <!-- Join Room Card -->
+      <view class="card-surface">
+        <view class="card-head">
+          <text class="card-title">输入房号或粘贴邀请文案加入</text>
+          <text class="brand-link" @tap="pasteRoomCode">📋 自动识别</text>
+        </view>
+        <view class="join-row">
+          <input
+            class="code-input"
+            v-model="joinCode"
+            type="number"
+            maxlength="8"
+            placeholder="输入 8 位房号…"
+            placeholder-style="color: #94a3b8"
+          />
+          <button class="btn-soft-brand" :loading="joining" @tap="handleJoinRoom(joinCode)">进房</button>
+        </view>
+      </view>
+
+      <!-- 3 Curated Poker Lounge Themes (1:1 from original H5) -->
+      <view class="card-surface">
+        <view class="card-head">
+          <text class="card-title">🎨 牌桌皮肤</text>
+          <text class="muted-hint">三套棋牌室主题一键切换</text>
+        </view>
+        <view class="theme-grid">
+          <view
+            v-for="t in THEMES"
+            :key="t.id"
+            class="theme-chip"
+            :class="{ active: currentTheme === t.id }"
+            @tap="onSelectTheme(t.id)"
+          >
+            <view class="swatch" :style="{ background: t.swatch }"></view>
+            <text>{{ t.name }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Cloud-Synced Recent Rooms -->
+      <view class="card-surface" v-if="authState.recentRooms.length > 0">
+        <view class="card-head">
+          <text class="card-title">最近去过的房间</text>
+          <text class="brand-link" @tap="handleRefreshMe">↻ 刷新云端</text>
+        </view>
+        <view class="recent-list">
+          <view
+            v-for="item in authState.recentRooms"
+            :key="item.roomCode"
+            class="recent-item"
+            @tap="handleJoinRoom(item.roomCode)"
+          >
+            <view class="recent-left">
+              <view class="recent-name-row">
+                <text class="recent-name">{{ item.name }}</text>
+                <text v-if="item.adFreeActive" class="badge-gold">免广告</text>
+                <text v-if="item.isHost" class="badge-host-sm">房主</text>
+              </view>
+              <text class="recent-meta">
+                房号 {{ item.roomCode }} · {{ item.seatCount }}/{{ item.maxSeats }}人 · 第{{ item.epoch }}轮
+              </text>
+            </view>
+            <view class="recent-right">
+              <text class="recent-score" :class="item.myScore > 0 ? 'pos' : item.myScore < 0 ? 'neg' : ''">
+                {{ item.myScore > 0 ? '+' + item.myScore : item.myScore }}
+              </text>
+              <text class="recent-enter">进入 ›</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- Traffic Master Banner Slot (auto-hidden for VIP) -->
+      <view v-if="showBanner" class="ad-slot">
+        <!-- #ifdef MP-WEIXIN -->
+        <ad v-if="bannerUnitId" :unit-id="bannerUnitId" ad-type="banner" />
+        <!-- #endif -->
+        <view v-if="!bannerUnitId" class="ad-placeholder" @tap="showVipModal = true">
+          <text class="ad-tag">推广位</text>
+          <text class="ad-desc">开通 VIP 永久去广告 · 畅玩全套表情包与战报特权</text>
         </view>
       </view>
     </view>
 
-    <!-- VIP / Entitlement Modal -->
+    <!-- VIP Modal -->
     <view v-if="showVipModal" class="modal-mask" @tap="showVipModal = false">
       <view class="modal-sheet" @tap.stop>
+        <view class="sheet-handle"></view>
         <view class="modal-head">
           <text class="modal-title">👑 牌桌记分宝 VIP 特权</text>
           <text class="modal-close" @tap="showVipModal = false">✕</text>
         </view>
-        <view class="vip-status-box">
-          <text class="vip-status-title">{{ isVip ? '您当前已是尊贵 VIP' : '纯净无广告 · 畅玩全套牌桌特效' }}</text>
-          <text class="vip-status-sub">
-            {{ authState.entitlements.vipLifetime ? '永久有效 · 全站免广告 + 无限赞助全桌免广告' : isVip ? '月卡生效中 · 全特权已开启' : '开通后全站去除广告、解锁全部霸屏动效与高清无水印战报' }}
+        <view class="vip-banner">
+          <text class="vip-banner-t">{{ isVip ? '您当前已是尊贵 VIP' : '纯净无广告 · 畅享全套高级特权' }}</text>
+          <text class="vip-banner-s">
+            {{ authState.entitlements.vipLifetime ? '永久有效 · 全站免广告 + 无限赞助全桌免广告' : isVip ? '月卡生效中 · 全特权已解锁' : '全站去除广告 + 解锁隐藏抽象头像 + 全部霸屏特效 + 无水印高清战报' }}
           </text>
         </view>
         <view class="plan-list">
           <view class="plan-card" @tap="activateVip('month')">
             <view>
               <text class="plan-name">月卡 VIP</text>
-              <text class="plan-desc">30天全站免广告 + 全部特权</text>
+              <text class="plan-desc">30天全站免广告 + 全套特权</text>
             </view>
             <text class="plan-price">{{ PRICING.vipMonthPrice }}</text>
           </view>
           <view class="plan-card highlight" @tap="activateVip('lifetime')">
             <view>
               <text class="plan-name">永久 VIP（推荐）</text>
-              <text class="plan-desc">一次开通终身畅享 · 无限帮好友房开免广告</text>
+              <text class="plan-desc">终身畅享 · 无限免费赞助好友房全桌免广告</text>
             </view>
             <text class="plan-price">{{ PRICING.vipLifetimePrice }}</text>
           </view>
         </view>
-        <text class="vip-footnote">
-          {{ authState.wechatPayEnabled ? '由微信支付安全结算' : '当前为测试体验模式，点击方案可直接模拟开通体验完整权益' }}
+        <text class="footnote">
+          {{ authState.wechatPayEnabled ? '由微信支付安全结算' : '测试体验期间，点击方案即可直接模拟开通体验完整特权' }}
         </text>
       </view>
     </view>
@@ -196,32 +246,46 @@
 import { ref, computed } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { PRICING } from '../../config/env';
-import { AVATAR_LIST, getAvatarMeta, pickRandomNickname } from '../../utils/constants';
+import {
+  AVATAR_CATEGORIES,
+  AVATAR_LIST,
+  SEAT_PRESETS,
+  resolveAvatarSrc,
+  pickRandomAvatar,
+  pickRandomNickname
+} from '../../utils/constants';
+import { THEMES, currentTheme, setTheme, cycleTheme, applyNavTheme } from '../../utils/theme';
 import { authState, ensureLoggedIn, refreshMe, saveMyProfile, isVipActive, hasFeatureUnlock } from '../../utils/auth';
-import { apiRequest } from '../../utils/api';
+import { apiRequest, uploadLocalAvatarFile, chooseAndUploadAvatar } from '../../utils/api';
 import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
 
 const nickname = ref('');
-const avatarId = ref('meme_panda_rich');
+const avatarId = ref('orig_card_cat');
+const avCategory = ref('abstract');
 const maxSeats = ref(4);
 const joinCode = ref('');
 const creating = ref(false);
 const joining = ref(false);
-const showAvatarPicker = ref(false);
 const showVipModal = ref(false);
 
-const currentAvatar = computed(() => getAvatarMeta(avatarId.value));
+const avatarSrc = computed(() => resolveAvatarSrc(avatarId.value));
+const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
 const isVip = computed(() => isVipActive());
 const avatarUnlocked = computed(() => hasFeatureUnlock('avatars'));
 const showBanner = computed(() => shouldShowBanner(null));
 const bannerUnitId = getBannerUnitId();
 
 onShow(async () => {
+  applyNavTheme();
   try {
     await ensureLoggedIn();
     await refreshMe().catch(() => {});
     if (authState.profile?.name) nickname.value = authState.profile.name;
-    if (authState.profile?.avatar) avatarId.value = authState.profile.avatar;
+    if (authState.profile?.avatar) {
+      avatarId.value = authState.profile.avatar;
+      const found = AVATAR_LIST.find((a) => a.id === avatarId.value);
+      if (found) avCategory.value = found.category;
+    }
     if (!nickname.value) {
       nickname.value = pickRandomNickname();
       saveMyProfile(nickname.value, avatarId.value).catch(() => {});
@@ -230,6 +294,23 @@ onShow(async () => {
     uni.showToast({ title: err.message || '连接服务失败', icon: 'none' });
   }
 });
+
+function onSelectTheme(id) {
+  setTheme(id);
+}
+
+function onCycleTheme() {
+  const next = cycleTheme();
+  uni.showToast({ title: `已切换「${next.name}」`, icon: 'none' });
+}
+
+function onNicknameChange(e) {
+  const val = String(e?.detail?.value || '').trim();
+  if (val) {
+    nickname.value = val.slice(0, 16);
+    handleSaveProfile();
+  }
+}
 
 async function handleSaveProfile() {
   const clean = nickname.value.trim().slice(0, 16);
@@ -245,13 +326,58 @@ function rollNickname() {
   handleSaveProfile();
 }
 
+function rollAvatar() {
+  const next = pickRandomAvatar(avatarId.value);
+  avatarId.value = next;
+  const found = AVATAR_LIST.find((a) => a.id === next);
+  if (found) avCategory.value = found.category;
+  handleSaveProfile();
+}
+
+async function onChooseWxAvatar(e) {
+  const tempPath = e?.detail?.avatarUrl;
+  if (!tempPath) return;
+  uni.showLoading({ title: '上传头像中…' });
+  try {
+    const url = await uploadLocalAvatarFile(tempPath);
+    avatarId.value = url;
+    await saveMyProfile(nickname.value.trim() || '牌友', url);
+    uni.showToast({ title: '微信头像已保存', icon: 'success' });
+  } catch (err) {
+    uni.showToast({ title: err.message || '头像上传失败', icon: 'none' });
+  } finally {
+    uni.hideLoading();
+  }
+}
+
+function onTapAlbumFallback() {
+  // #ifndef MP-WEIXIN
+  pickFromAlbum();
+  // #endif
+}
+
+async function pickFromAlbum() {
+  try {
+    uni.showLoading({ title: '上传头像中…' });
+    const url = await chooseAndUploadAvatar();
+    if (url) {
+      avatarId.value = url;
+      await saveMyProfile(nickname.value.trim() || '牌友', url);
+      uni.showToast({ title: '相册头像已保存', icon: 'success' });
+    }
+  } catch (err) {
+    uni.showToast({ title: err.message || '上传失败', icon: 'none' });
+  } finally {
+    uni.hideLoading();
+  }
+}
+
 async function selectAvatar(av) {
   if (av.premium && !hasFeatureUnlock('avatars')) {
-    const ok = await requestFeatureUnlock('avatars', '隐藏款抽象头像');
+    const ok = await requestFeatureUnlock('avatars', `隐藏头像「${av.label}」`);
     if (!ok) return;
   }
   avatarId.value = av.id;
-  showAvatarPicker.value = false;
   handleSaveProfile();
 }
 
@@ -281,7 +407,7 @@ async function handleCreateRoom() {
 async function handleJoinRoom(codeInput) {
   const code = String(codeInput || '').replace(/\D/g, '').slice(0, 8);
   if (code.length < 6) {
-    uni.showToast({ title: '请输入有效的房间号', icon: 'none' });
+    uni.showToast({ title: '请输入有效的 8 位房间号', icon: 'none' });
     return;
   }
   if (joining.value) return;
@@ -321,14 +447,10 @@ function pasteRoomCode() {
 async function handleRefreshMe() {
   try {
     await refreshMe();
-    uni.showToast({ title: '已同步云端牌桌', icon: 'none' });
+    uni.showToast({ title: '已同步云端房间', icon: 'none' });
   } catch (err) {
     uni.showToast({ title: err.message || '刷新失败', icon: 'none' });
   }
-}
-
-function openVipModal() {
-  showVipModal.value = true;
 }
 
 async function activateVip(plan) {
@@ -350,280 +472,541 @@ async function activateVip(plan) {
 <style scoped lang="scss">
 .page {
   min-height: 100vh;
-  padding: 28rpx 28rpx 64rpx;
-  background: radial-gradient(circle at top right, #1e293b 0%, #0b1120 55%);
+  background: var(--bg);
+  color: var(--ink);
+  padding-bottom: 52rpx;
 }
 
-.hero {
-  margin-bottom: 24rpx;
+.hero-header {
+  position: relative;
+  overflow: hidden;
+  padding: 28rpx 32rpx 72rpx;
+  border-bottom-left-radius: 52rpx;
+  border-bottom-right-radius: 52rpx;
+  background: linear-gradient(152deg, var(--brand) 0%, var(--brand-2) 100%);
+  color: var(--brand-ink);
 }
 
-.hero-row {
-  display: flex;
-  align-items: center;
-  gap: 20rpx;
-}
-
-.brand-badge {
-  width: 84rpx;
-  height: 84rpx;
-  border-radius: 24rpx;
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 44rpx;
-  color: #ffffff;
-  font-weight: 800;
-  box-shadow: 0 12rpx 28rpx rgba(59, 130, 246, 0.35);
-}
-
-.hero-title-wrap {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.hero-title {
-  font-size: 40rpx;
-  font-weight: 800;
+.theme-dark .hero-header {
+  background: linear-gradient(155deg, #1d2434 0%, #101520 100%);
   color: #f8fafc;
 }
 
-.hero-sub {
-  font-size: 24rpx;
-  color: #94a3b8;
+.hero-cards {
+  position: absolute;
+  right: 26rpx;
+  top: 24rpx;
+  display: flex;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.deco-card {
+  width: 78rpx;
+  height: 104rpx;
+  border-radius: 18rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 800;
+}
+
+.deco-card.c1 {
+  transform: rotate(-12deg);
+}
+
+.deco-card.c2 {
+  transform: rotate(8deg) translateY(8rpx);
+  margin-left: -18rpx;
+}
+
+.hero-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.hero-left {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.glass-pill {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.pill-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #fbbf24;
+}
+
+.pill-dot.ok {
+  background: #4ade80;
+}
+
+.hero-title {
+  font-size: 46rpx;
+  font-weight: 900;
+  letter-spacing: -0.5rpx;
   margin-top: 4rpx;
 }
 
-.vip-pill {
-  padding: 12rpx 22rpx;
+.hero-sub {
+  font-size: 23rpx;
+  opacity: 0.85;
+}
+
+.hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12rpx;
+}
+
+.icon-circle {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32rpx;
+}
+
+.vip-chip {
+  padding: 8rpx 18rpx;
   border-radius: 999rpx;
-  background: rgba(245, 158, 11, 0.16);
-  border: 2rpx solid rgba(245, 158, 11, 0.4);
-  color: #fbbf24;
-  font-size: 24rpx;
+  background: rgba(254, 243, 199, 0.22);
+  border: 1rpx solid rgba(253, 224, 71, 0.55);
+  color: #fef08a;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+
+.vip-chip.active {
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+  color: #451a03;
+}
+
+.main-wrap {
+  padding: 0 28rpx;
+  margin-top: -36rpx;
+  position: relative;
+  z-index: 3;
+}
+
+.kpi-bridge {
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  border-radius: 32rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 18rpx 42rpx -18rpx rgba(15, 23, 42, 0.16);
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  margin-bottom: 22rpx;
+}
+
+.avatar-btn {
+  position: relative;
+  width: 112rpx;
+  height: 112rpx;
+  padding: 0;
+  margin: 0;
+  border-radius: 28rpx;
+  border: 4rpx solid var(--brand);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--surface-subtle);
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.avatar-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  font-size: 18rpx;
   font-weight: 700;
+  line-height: 30rpx;
+  text-align: center;
 }
 
-.vip-pill.active {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #0f172a;
+.name-col {
+  flex: 1;
+  min-width: 0;
 }
 
-.iso-strip {
-  margin-top: 18rpx;
+.field-label {
+  display: block;
+  font-size: 22rpx;
+  color: var(--ink-muted);
+  font-weight: 600;
+  margin-bottom: 10rpx;
+}
+
+.name-row {
   display: flex;
   align-items: center;
   gap: 12rpx;
-  padding: 12rpx 20rpx;
-  border-radius: 16rpx;
-  background: rgba(30, 41, 59, 0.72);
-  border: 1rpx solid rgba(148, 163, 184, 0.16);
 }
 
-.iso-dot {
-  width: 14rpx;
-  height: 14rpx;
-  border-radius: 50%;
-  background: #f59e0b;
+.name-input {
+  flex: 1;
+  height: 76rpx;
+  padding: 0 22rpx;
+  border-radius: 20rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
+  color: var(--ink);
+  font-size: 28rpx;
+  font-weight: 700;
 }
 
-.iso-dot.ok {
-  background: #10b981;
+.dice-btn {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 20rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34rpx;
+  flex-shrink: 0;
 }
 
-.iso-text {
+.gallery-wrap {
+  padding: 18rpx;
+  border-radius: 24rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
+  margin-bottom: 24rpx;
+}
+
+.gallery-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+  gap: 10rpx;
+}
+
+.cat-tabs {
+  display: flex;
+  gap: 10rpx;
+}
+
+.cat-tab {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  color: var(--ink-muted);
+  font-size: 23rpx;
+  font-weight: 700;
+}
+
+.cat-tab.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+.gallery-acts {
+  display: flex;
+  gap: 10rpx;
+}
+
+.mini-chip {
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  color: var(--ink);
   font-size: 22rpx;
-  color: #cbd5e1;
+  font-weight: 700;
 }
 
-.card {
-  background: #131c31;
-  border: 1rpx solid rgba(148, 163, 184, 0.16);
+.mini-chip.accent {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.av-scroll {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.av-row {
+  display: inline-flex;
+  gap: 14rpx;
+  padding-bottom: 4rpx;
+}
+
+.av-item {
+  width: 112rpx;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx;
+  border-radius: 20rpx;
+  border: 3rpx solid transparent;
+  background: var(--surface);
+}
+
+.av-item.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.av-thumb-box {
+  position: relative;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 18rpx;
+  overflow: hidden;
+}
+
+.av-thumb {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.av-lock {
+  position: absolute;
+  right: 2rpx;
+  top: 2rpx;
+  font-size: 22rpx;
+  background: rgba(15, 23, 42, 0.7);
+  border-radius: 8rpx;
+  padding: 0 4rpx;
+}
+
+.av-name {
+  font-size: 19rpx;
+  color: var(--ink-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seat-section {
+  margin-bottom: 24rpx;
+}
+
+.seat-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.brand-val {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: var(--brand);
+}
+
+.seat-grid {
+  display: flex;
+  gap: 12rpx;
+}
+
+.seat-preset {
+  flex: 1;
+  padding: 16rpx 6rpx;
+  border-radius: 20rpx;
+  background: var(--surface-subtle);
+  border: 3rpx solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
+}
+
+.seat-preset.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.sp-main {
+  font-size: 25rpx;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.seat-preset.active .sp-main,
+.seat-preset.active .sp-sub {
+  color: var(--brand);
+}
+
+.sp-sub {
+  font-size: 19rpx;
+  color: var(--ink-muted);
+}
+
+.btn-brand {
+  width: 100%;
+  height: 92rpx;
+  line-height: 92rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
+  color: var(--brand-ink);
+  font-size: 30rpx;
+  font-weight: 800;
+  box-shadow: 0 12rpx 26rpx -8rpx rgba(50, 53, 184, 0.45);
+}
+
+.card-surface {
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
   border-radius: 28rpx;
   padding: 26rpx;
-  margin-bottom: 24rpx;
+  margin-bottom: 22rpx;
+  box-shadow: 0 6rpx 18rpx -8rpx rgba(15, 23, 42, 0.08);
 }
 
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20rpx;
+  margin-bottom: 18rpx;
 }
 
 .card-title {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #f8fafc;
+  font-size: 28rpx;
+  font-weight: 800;
+  color: var(--ink);
 }
 
-.card-hint {
+.brand-link {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.muted-hint {
   font-size: 22rpx;
-  color: #64748b;
-}
-
-.paste-link {
-  font-size: 24rpx;
-  color: #60a5fa;
-  font-weight: 600;
-}
-
-.profile-row {
-  display: flex;
-  align-items: center;
-  gap: 20rpx;
-}
-
-.avatar-box {
-  position: relative;
-  width: 104rpx;
-  height: 104rpx;
-  border-radius: 28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.avatar-emoji {
-  font-size: 56rpx;
-}
-
-.avatar-edit {
-  position: absolute;
-  right: -6rpx;
-  bottom: -6rpx;
-  width: 38rpx;
-  height: 38rpx;
-  border-radius: 50%;
-  background: #0f172a;
-  border: 2rpx solid #3b82f6;
-  color: #f8fafc;
-  font-size: 20rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-}
-
-.name-input-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  background: #1b2640;
-  border: 1rpx solid rgba(148, 163, 184, 0.2);
-  border-radius: 20rpx;
-  padding: 12rpx 16rpx;
-}
-
-.name-input {
-  flex: 1;
-  font-size: 30rpx;
-  color: #f8fafc;
-  height: 56rpx;
-}
-
-.dice-btn {
-  width: 60rpx;
-  height: 60rpx;
-  border-radius: 16rpx;
-  background: rgba(59, 130, 246, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32rpx;
-}
-
-.seat-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14rpx;
-  margin-bottom: 24rpx;
-}
-
-.seat-chip {
-  flex: 1;
-  min-width: 110rpx;
-  height: 68rpx;
-  border-radius: 18rpx;
-  background: #1b2640;
-  border: 2rpx solid transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26rpx;
-  color: #cbd5e1;
-  font-weight: 600;
-}
-
-.seat-chip.active {
-  background: rgba(59, 130, 246, 0.22);
-  border-color: #3b82f6;
-  color: #ffffff;
-}
-
-.btn-primary {
-  width: 100%;
-  height: 92rpx;
-  line-height: 92rpx;
-  border-radius: 24rpx;
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: #ffffff;
-  font-size: 32rpx;
-  font-weight: 700;
-  box-shadow: 0 12rpx 28rpx rgba(37, 99, 235, 0.35);
+  color: var(--ink-muted);
 }
 
 .join-row {
   display: flex;
-  gap: 16rpx;
+  gap: 14rpx;
 }
 
 .code-input {
   flex: 1;
-  height: 84rpx;
-  background: #1b2640;
-  border: 1rpx solid rgba(148, 163, 184, 0.2);
-  border-radius: 20rpx;
+  height: 82rpx;
   padding: 0 24rpx;
-  font-size: 32rpx;
-  color: #f8fafc;
-  letter-spacing: 4rpx;
+  border-radius: 20rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
+  color: var(--ink);
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 3rpx;
 }
 
-.btn-join {
-  width: 170rpx;
-  height: 84rpx;
-  line-height: 84rpx;
+.btn-soft-brand {
+  width: 152rpx;
+  height: 82rpx;
+  line-height: 82rpx;
   border-radius: 20rpx;
-  background: #10b981;
-  color: #052e16;
-  font-size: 30rpx;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 28rpx;
   font-weight: 800;
+}
+
+.theme-grid {
+  display: flex;
+  gap: 12rpx;
+}
+
+.theme-chip {
+  flex: 1;
+  height: 74rpx;
+  border-radius: 20rpx;
+  background: var(--surface-subtle);
+  border: 2rpx solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.theme-chip.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.swatch {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
 }
 
 .recent-list {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 14rpx;
 }
 
 .recent-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20rpx;
-  border-radius: 20rpx;
-  background: #1b2640;
+  padding: 20rpx 22rpx;
+  border-radius: 22rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
 }
 
 .recent-left {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6rpx;
 }
 
 .recent-name-row {
@@ -633,86 +1016,87 @@ async function activateVip(plan) {
 }
 
 .recent-name {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: #f8fafc;
+  font-size: 27rpx;
+  font-weight: 800;
+  color: var(--ink);
 }
 
 .badge-gold {
-  font-size: 20rpx;
-  padding: 4rpx 12rpx;
+  font-size: 19rpx;
+  padding: 2rpx 10rpx;
   border-radius: 999rpx;
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
-  font-weight: 700;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: 800;
 }
 
-.badge-blue {
-  font-size: 20rpx;
-  padding: 4rpx 12rpx;
+.badge-host-sm {
+  font-size: 19rpx;
+  padding: 2rpx 10rpx;
   border-radius: 999rpx;
-  background: rgba(59, 130, 246, 0.2);
-  color: #60a5fa;
-  font-weight: 700;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 800;
 }
 
 .recent-meta {
   font-size: 22rpx;
-  color: #94a3b8;
+  color: var(--ink-muted);
 }
 
 .recent-right {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6rpx;
+  gap: 4rpx;
 }
 
 .recent-score {
-  font-size: 32rpx;
-  font-weight: 800;
-  color: #e2e8f0;
+  font-size: 30rpx;
+  font-weight: 900;
+  color: var(--ink);
 }
 
 .recent-score.pos {
-  color: #fb7185;
+  color: var(--pos-red);
 }
 
 .recent-score.neg {
-  color: #34d399;
+  color: var(--neg-green);
 }
 
 .recent-enter {
   font-size: 22rpx;
-  color: #60a5fa;
+  color: var(--brand);
+  font-weight: 700;
 }
 
 .ad-slot {
-  margin-top: 12rpx;
+  margin-top: 8rpx;
 }
 
 .ad-placeholder {
-  padding: 20rpx 24rpx;
-  border-radius: 20rpx;
-  background: rgba(30, 41, 59, 0.65);
-  border: 1rpx dashed rgba(148, 163, 184, 0.35);
+  padding: 18rpx 22rpx;
+  border-radius: 22rpx;
+  background: var(--surface);
+  border: 1rpx dashed var(--border-soft);
   display: flex;
   align-items: center;
-  gap: 14rpx;
+  gap: 12rpx;
 }
 
 .ad-tag {
-  font-size: 20rpx;
+  font-size: 19rpx;
   padding: 4rpx 10rpx;
   border-radius: 8rpx;
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
   flex-shrink: 0;
 }
 
 .ad-desc {
   font-size: 22rpx;
-  color: #94a3b8;
+  color: var(--ink-muted);
 }
 
 .modal-mask {
@@ -721,7 +1105,7 @@ async function activateVip(plan) {
   right: 0;
   top: 0;
   bottom: 0;
-  background: rgba(2, 6, 23, 0.78);
+  background: rgba(10, 15, 30, 0.62);
   display: flex;
   align-items: flex-end;
   z-index: 99;
@@ -729,101 +1113,59 @@ async function activateVip(plan) {
 
 .modal-sheet {
   width: 100%;
-  background: #131c31;
+  background: var(--surface);
   border-top-left-radius: 36rpx;
   border-top-right-radius: 36rpx;
-  padding: 32rpx 28rpx 52rpx;
-  border-top: 1rpx solid rgba(148, 163, 184, 0.2);
+  padding: 18rpx 28rpx 52rpx;
+}
+
+.sheet-handle {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: var(--border-soft);
+  margin: 0 auto 20rpx;
 }
 
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 24rpx;
+  margin-bottom: 22rpx;
 }
 
 .modal-title {
   font-size: 32rpx;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--ink);
 }
 
 .modal-close {
-  font-size: 36rpx;
-  color: #94a3b8;
-  padding: 8rpx 16rpx;
+  font-size: 34rpx;
+  color: var(--ink-muted);
+  padding: 6rpx 14rpx;
 }
 
-.avatar-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20rpx;
-}
-
-.av-option {
-  width: 150rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10rpx;
-  padding: 14rpx 8rpx;
-  border-radius: 20rpx;
-  border: 2rpx solid transparent;
-  background: #1b2640;
-}
-
-.av-option.selected {
-  border-color: #3b82f6;
-  background: rgba(59, 130, 246, 0.2);
-}
-
-.av-circle {
-  position: relative;
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.av-emoji {
-  font-size: 46rpx;
-}
-
-.av-lock {
-  position: absolute;
-  right: -6rpx;
-  top: -6rpx;
-  font-size: 24rpx;
-}
-
-.av-label {
-  font-size: 22rpx;
-  color: #cbd5e1;
-}
-
-.vip-status-box {
+.vip-banner {
   padding: 22rpx;
   border-radius: 22rpx;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.08));
-  border: 1rpx solid rgba(245, 158, 11, 0.35);
-  margin-bottom: 22rpx;
+  background: var(--amber-soft);
+  border: 1rpx solid var(--gold-ring);
+  margin-bottom: 20rpx;
   display: flex;
   flex-direction: column;
   gap: 8rpx;
 }
 
-.vip-status-title {
-  font-size: 30rpx;
-  font-weight: 800;
-  color: #fbbf24;
+.vip-banner-t {
+  font-size: 29rpx;
+  font-weight: 900;
+  color: var(--amber);
 }
 
-.vip-status-sub {
+.vip-banner-s {
   font-size: 23rpx;
-  color: #fde68a;
+  color: var(--ink-muted);
 }
 
 .plan-list {
@@ -838,40 +1180,40 @@ async function activateVip(plan) {
   justify-content: space-between;
   padding: 24rpx;
   border-radius: 22rpx;
-  background: #1b2640;
-  border: 2rpx solid rgba(148, 163, 184, 0.2);
+  background: var(--surface-subtle);
+  border: 2rpx solid var(--border-soft);
 }
 
 .plan-card.highlight {
-  border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.14);
+  border-color: var(--amber);
+  background: var(--amber-soft);
 }
 
 .plan-name {
   display: block;
   font-size: 28rpx;
-  font-weight: 700;
-  color: #f8fafc;
+  font-weight: 800;
+  color: var(--ink);
 }
 
 .plan-desc {
   display: block;
   font-size: 22rpx;
-  color: #94a3b8;
+  color: var(--ink-muted);
   margin-top: 6rpx;
 }
 
 .plan-price {
   font-size: 36rpx;
   font-weight: 900;
-  color: #fbbf24;
+  color: var(--amber);
 }
 
-.vip-footnote {
+.footnote {
   display: block;
-  margin-top: 20rpx;
+  margin-top: 18rpx;
   font-size: 22rpx;
-  color: #64748b;
+  color: var(--ink-muted);
   text-align: center;
 }
 </style>

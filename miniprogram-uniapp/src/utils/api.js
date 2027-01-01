@@ -119,3 +119,58 @@ export async function flushPendingTransfers(roomCode) {
   }
   return { sentCount, remaining: loadPendingTransfers(roomCode).length, room: lastRoom };
 }
+
+export function uploadLocalAvatarFile(tempFilePath) {
+  return new Promise((resolve, reject) => {
+    try {
+      const fs = uni.getFileSystemManager();
+      fs.readFile({
+        filePath: tempFilePath,
+        encoding: 'base64',
+        success: async (res) => {
+          try {
+            const extMatch = String(tempFilePath || '').match(/\.(png|webp|jpeg|jpg)$/i);
+            const mime = extMatch && extMatch[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
+            const dataUrl = `data:image/${mime};base64,${res.data}`;
+            const uploaded = await apiRequest('/api/avatars', 'POST', { dataUrl }, 15000);
+            if (!uploaded?.url) return reject(new Error('头像上传失败'));
+            resolve(uploaded.url);
+          } catch (err) {
+            reject(err);
+          }
+        },
+        fail: () => reject(new Error('读取图片失败'))
+      });
+    } catch (err) {
+      reject(new Error('当前环境暂不支持读取本地图片'));
+    }
+  });
+}
+
+export function chooseAndUploadAvatar() {
+  return new Promise((resolve, reject) => {
+    uni.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['album', 'camera'],
+      success: async (res) => {
+        const filePath = res.tempFilePaths?.[0];
+        if (!filePath) return reject(new Error('未选择图片'));
+        try {
+          const url = await uploadLocalAvatarFile(filePath);
+          resolve(url);
+        } catch (err) {
+          reject(err);
+        }
+      },
+      fail: (err) => {
+        if (err?.errMsg && err.errMsg.includes('cancel')) {
+          resolve(null);
+        } else {
+          reject(new Error('选择图片失败'));
+        }
+      }
+    });
+  });
+}
+
