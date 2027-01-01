@@ -1133,12 +1133,23 @@ async function synthesizeBaiduTts(text, spd) {
 }
 
 const TTS_LEVELING_FILTER =
-  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=90,dynaudnorm=f=120:g=11:p=0.88:m=10.0:s=10,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.42';
+  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=90,speechnorm=e=12.5:r=0.0001:l=1,acompressor=threshold=-20dB:ratio=4:attack=5:release=60:makeup=2,alimiter=limit=0.90:attack=3:release=40,apad=pad_dur=0.45';
 
-async function normalizeTtsBuffer(rawBuf) {
+function prepareCosyVoiceText(text) {
+  let s = String(text || '').trim();
+  if (!s) return '';
+  // Replace mid-sentence exclamation marks with commas to prevent CosyVoice2 volume spikes & pause hallucinations
+  s = s.replace(/[！!]+(?=.)/g, '，');
+  // End with a Chinese period so CosyVoice2's EOS finishes the final syllable completely without swallowing it
+  s = s.replace(/[！!。\.…]+$/, '。');
+  if (!/[。？?]$/.test(s)) s += '。';
+  return s;
+}
+
+async function normalizeTtsBuffer(rawBuf, inputExt = 'mp3') {
   if (!fs.existsSync(FFMPEG_BIN)) return rawBuf;
   const id = crypto.randomBytes(6).toString('hex');
-  const tmpIn = path.join(os.tmpdir(), `poker_norm_${id}_in.mp3`);
+  const tmpIn = path.join(os.tmpdir(), `poker_norm_${id}_in.${inputExt}`);
   const tmpOut = path.join(os.tmpdir(), `poker_norm_${id}_out.mp3`);
   const cleanup = () => {
     fs.promises.unlink(tmpIn).catch(() => {});
@@ -1157,11 +1168,12 @@ async function normalizeTtsBuffer(rawBuf) {
   }
 }
 
-async function synthesizeSiliconFlowTts(text, speed = 1.06) {
+async function synthesizeSiliconFlowTts(text) {
   if (!SILICONFLOW_API_KEY || !SILICONFLOW_VOICE_URI) {
     throw new Error('siliconflow_unconfigured');
   }
-  const safeText = /[。！？!?…]$/.test(text) ? text : `${text}。`;
+  const safeText = prepareCosyVoiceText(text);
+  const useWav = fs.existsSync(FFMPEG_BIN);
   const upstream = await fetch('https://api.siliconflow.cn/v1/audio/speech', {
     method: 'POST',
     headers: {
@@ -1172,8 +1184,9 @@ async function synthesizeSiliconFlowTts(text, speed = 1.06) {
       model: 'FunAudioLLM/CosyVoice2-0.5B',
       voice: SILICONFLOW_VOICE_URI,
       input: safeText,
-      response_format: 'mp3',
-      speed: Math.max(0.8, Math.min(1.3, Number(speed) || 1.06))
+      response_format: useWav ? 'wav' : 'mp3',
+      // Keep CosyVoice2 at native speed=1.0; speed>1.0 causes EOS early-stop (swallowing final char) & prosody swings
+      speed: 1.0
     }),
     signal: AbortSignal.timeout(12000)
   });
@@ -1183,7 +1196,7 @@ async function synthesizeSiliconFlowTts(text, speed = 1.06) {
   }
   const buf = Buffer.from(await upstream.arrayBuffer());
   if (buf.length < 200) throw new Error('siliconflow_empty');
-  return await normalizeTtsBuffer(buf);
+  return await normalizeTtsBuffer(buf, useWav ? 'wav' : 'mp3');
 }
 
 async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
