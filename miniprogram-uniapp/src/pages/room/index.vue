@@ -314,7 +314,7 @@
               </view>
             </view>
 
-            <!-- QUICK VOICE & TAUNT CARD (ZERO-SCROLL 3x2 THUMB GRID) -->
+            <!-- QUICK VOICE & TAUNT CARD (ZERO-SCROLL 3x2 + 1-TAP EXPAND ALL 10) -->
             <view class="voice-quick-card">
               <view class="vq-head">
                 <view class="vq-status" :class="{ muted: !soundEnabled, speaking: isSpeaking }" @tap="openVoiceModal('packs')">
@@ -332,7 +332,7 @@
               </view>
               <view class="vq-grid">
                 <view
-                  v-for="t in QUICK_TAUNTS"
+                  v-for="t in visibleQuickTaunts"
                   :key="t.key"
                   class="vq-btn"
                   :class="{ firing: activeTauntKey === t.key }"
@@ -341,6 +341,9 @@
                   <text class="vq-em">{{ t.emoji }}</text>
                   <text class="vq-lb">{{ t.short || t.label }}</text>
                 </view>
+              </view>
+              <view class="vq-more-row" @tap="showAllQuickTaunts = !showAllQuickTaunts">
+                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }}</text>
               </view>
             </view>
 
@@ -620,8 +623,8 @@
 
           <template v-else>
             <view class="taunt-rand-banner" @tap="sendRandomTauntFromModal">
-              <text class="trb-title">🎲 随机整活来一句</text>
-              <text class="trb-sub">按「{{ currentVoicePack.name }}」风格全桌秒播</text>
+              <text class="trb-title">🎲 随机整活喊一句</text>
+              <text class="trb-sub">18 条独立爆笑彩蛋金句 · 不重样全桌秒播</text>
             </view>
             <view class="taunt-modal-grid">
               <view
@@ -1128,7 +1131,9 @@ import {
   announceUndo,
   announceTool,
   announceTaunt,
-  announceTakeover
+  announcePoke,
+  announceTakeover,
+  pickRandomWildLine
 } from '../../utils/sfx';
 import { authState, ensureLoggedIn, saveMyProfile, isVipActive, hasFeatureUnlock } from '../../utils/auth';
 import {
@@ -1170,6 +1175,8 @@ const savingMyProfile = ref(false);
 const avCategory = ref('abstract');
 const showVoiceModal = ref(false);
 const voiceModalTab = ref('packs');
+const showAllQuickTaunts = ref(false);
+const visibleQuickTaunts = computed(() => (showAllQuickTaunts.value ? QUICK_TAUNTS : QUICK_TAUNTS.slice(0, 6)));
 const activeTauntKey = ref('');
 const showFastCalcModal = ref(false);
 const fastMode = ref('1vN');
@@ -1734,15 +1741,16 @@ function handleWsMessage(msg) {
   if (msg.type === 'table_interact' && msg.event) {
     const ev = msg.event;
     if (ev.kind === 'takeover') {
-      const sym = ev.takeoverType === 'spring_bloom' ? '🌸' : ev.takeoverType === 'lightning_ko' ? '⚡' : '💰';
-      showTakeover(ev.emoji || '🎉', ev.text || `${ev.actorName} 释放全屏霸屏！`, `由 ${ev.actorName} 发起`, sym);
-      announceTakeover(ev.actorName || '牌友', ev.text || '超级霸屏');
+      const fx = TAKEOVER_EFFECTS.find((x) => x.id === ev.takeoverType);
+      const sym = fx?.rainSym || (ev.takeoverType === 'spring_bloom' ? '🌸' : ev.takeoverType === 'lightning_hurry' ? '⚡' : '💰');
+      showTakeover(ev.emoji || fx?.emoji || '🎉', ev.text || `${ev.actorName} 释放全屏霸屏！`, `由 ${ev.actorName} 发起`, sym);
+      announceTakeover(ev.actorName || '牌友', ev.takeoverType || 'king_bomb', ev.text || fx?.name || '超级霸屏');
     } else if (ev.kind === 'poke' && ev.targetName) {
       showDanmaku(`${ev.emoji || '🍅'} ${ev.actorName} 对 ${ev.targetName} ${ev.text || '扔了道具'}${ev.combo > 1 ? ` ×${ev.combo}` : ''}`);
-      announceTaunt(ev.actorName, `对${ev.targetName}${ev.text}`);
+      announcePoke(ev.actorName, ev.targetName, ev.propType || 'hurry', ev.combo || 1);
     } else {
       showDanmaku(`${ev.emoji || '💬'} ${ev.actorName}：${ev.text || ''}`);
-      announceTaunt(ev.actorName, ev.text || '', ev.voiceKey || '');
+      announceTaunt(ev.actorName, ev.text || '', ev.voiceKey || '', ev.sfx || '');
     }
   }
   if (msg.type === 'take_request_created' && msg.request) {
@@ -1859,12 +1867,15 @@ function drawTrendChart() {
 
 function startLocalCountdown(endsAt) {
   if (countdownTimer) clearInterval(countdownTimer);
+  let wasRunning = false;
   const tick = () => {
     const sec = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    if (sec > 0) wasRunning = true;
     countdownLeft.value = sec;
     if (sec <= 0 && countdownTimer) {
       clearInterval(countdownTimer);
       countdownTimer = null;
+      if (wasRunning) announceTool('countdown_done', {});
     }
   };
   tick();
@@ -2450,9 +2461,21 @@ async function runTool(action, extra = {}) {
   }
 }
 
-function sendRandomTaunt() {
-  const pick = QUICK_TAUNTS[Math.floor(Math.random() * QUICK_TAUNTS.length)];
-  sendTaunt(pick);
+async function sendRandomTaunt() {
+  const wild = pickRandomWildLine();
+  if (!wild) return;
+  try {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+      actorId: myId.value,
+      kind: 'taunt',
+      emoji: wild.emoji || '🎲',
+      text: wild.text,
+      voiceKey: 'wild',
+      sfx: wild.sfx || 'fanfare'
+    });
+  } catch (err) {
+    uni.showToast({ title: err.message || '发送失败', icon: 'none' });
+  }
 }
 
 let activeTauntTimer = null;
@@ -2468,7 +2491,8 @@ async function sendTaunt(t) {
       kind: 'taunt',
       emoji: t.emoji,
       text: t.label,
-      voiceKey: t.key
+      voiceKey: t.key,
+      sfx: t.sfx || ''
     });
   } catch (err) {
     uni.showToast({ title: err.message || '发送失败', icon: 'none' });
@@ -2887,7 +2911,7 @@ function openPoster() {
 }
 
 .pane-body {
-  padding: 4rpx 24rpx calc(204rpx + env(safe-area-inset-bottom));
+  padding: 4rpx 24rpx 36rpx;
 }
 
 /* OVAL VELVET FELT POKER TABLE */
@@ -3458,18 +3482,17 @@ function openPoster() {
 .ad-tag { font-size: 19rpx; padding: 4rpx 10rpx; border-radius: 8rpx; background: var(--surface-subtle); color: var(--ink-muted); }
 .ad-desc { font-size: 22rpx; color: var(--ink-muted); }
 
-/* DOCK (STYLE A FLOATING ROUNDED PILL) */
+/* DOCK (SOLID FLUSH APP BOTTOM BAR, ZERO PEEKING CONTENT) */
 .dock-footer {
-  position: fixed;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(20rpx + env(safe-area-inset-bottom));
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+  position: relative;
   z-index: 60;
-  padding: 12rpx;
-  border-radius: 32rpx;
+  padding: 12rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
   background: var(--surface);
-  border: 1rpx solid var(--border-soft);
-  box-shadow: 0 18rpx 42rpx -12rpx rgba(15, 23, 42, 0.28);
+  border-top: 1rpx solid var(--border-soft);
+  box-shadow: 0 -10rpx 28rpx -14rpx rgba(15, 23, 42, 0.22);
   display: flex;
   align-items: center;
   gap: 10rpx;
@@ -3967,5 +3990,13 @@ function openPoster() {
   font-size: 29rpx;
   font-weight: 900;
   box-shadow: 0 12rpx 24rpx -10rpx rgba(50, 53, 184, 0.55);
+}
+.vq-more-row {
+  margin-top: 10rpx;
+  padding: 8rpx 0 2rpx;
+  text-align: center;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: var(--ink-muted);
 }
 </style>

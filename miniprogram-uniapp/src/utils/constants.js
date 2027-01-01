@@ -122,27 +122,31 @@ export const POKE_PROPS = [
 ];
 
 export const TAKEOVER_EFFECTS = [
-  { id: 'king_bomb', emoji: '🚀', name: '超级王炸霸屏', desc: '全屏冲击波核爆动效', accent: '#ef4444', premium: false },
-  { id: 'gold_rain', emoji: '💰', name: '冠军金币雨', desc: '满屏金色荣耀雨', accent: '#f59e0b', premium: true },
-  { id: 'spring_bloom', emoji: '🌸', name: '春天满屏花雨', desc: '唯美樱花飘落霸屏', accent: '#ec4899', premium: true },
-  { id: 'lightning_ko', emoji: '⚡', name: '雷霆暴击清场', desc: '全屏闪电震撼特效', accent: '#eab308', premium: true },
-  { id: 'meteor_luck', emoji: '🌠', name: '锦鲤流星转运', desc: '流星许愿欧气拉满', accent: '#38bdf8', premium: true },
-  { id: 'roast_stamp', emoji: '🔥', name: '全场高能盖章', desc: '热梗印章霸屏欢呼', accent: '#f97316', premium: true }
+  { id: 'king_bomb', emoji: '🚀', name: '超级王炸霸屏', desc: '全屏冲击波核爆动效', accent: '#ef4444', sfx: 'bomb', rainSym: '💥', premium: false },
+  { id: 'gold_rain', emoji: '💰', name: '冠军金币雨', desc: '满屏金色荣耀雨', accent: '#f59e0b', sfx: 'fanfare', rainSym: '💰', premium: true },
+  { id: 'spring_bloom', emoji: '🌸', name: '春天满屏花雨', desc: '唯美樱花飘落零封', accent: '#ec4899', sfx: 'flower', rainSym: '🌸', premium: true },
+  { id: 'tomato_storm', emoji: '🍅', name: '番茄糊脸风暴', desc: '满屏番茄鸡蛋轰炸', accent: '#f97316', sfx: 'splat', rainSym: '🍅', premium: false },
+  { id: 'lightning_hurry', emoji: '⚡', name: '闪电催牌警报', desc: '雷电闪屏十级催出牌', accent: '#eab308', sfx: 'bell', rainSym: '⚡', premium: false },
+  { id: 'grand_fireworks', emoji: '🎆', name: '豪华礼花盛典', desc: '暗夜星空礼花连续绽放', accent: '#8b5cf6', sfx: 'fanfare', rainSym: '🎆', premium: true }
 ];
 
 export const QUICK_TAUNTS = [
-  { key: 'hurry', emoji: '⏰', short: '催出牌', label: '快点啊花都谢了' },
-  { key: 'bomb', emoji: '💣', short: '憋炸弹', label: '手里憋着炸弹呢' },
-  { key: 'acting', emoji: '🎭', short: '别演了', label: '别演了牌肯定好' },
-  { key: 'luck', emoji: '🍀', short: '必翻盘', label: '这把必须翻盘' },
-  { key: 'respect', emoji: '🫡', short: '老板大气', label: '老板大气！' },
-  { key: 'tea', emoji: '🧋', short: '压压惊', label: '喝口奶茶压压惊' }
+  { key: 'hurry', emoji: '⏰', short: '催出牌', sfx: 'bell', label: '快点吧我等到花儿都谢了' },
+  { key: 'bomb', emoji: '💣', short: '炸弹预警', sfx: 'bomb', label: '都别跑手里藏着王炸呢' },
+  { key: 'mock', emoji: '🤣', short: '闭眼乱杀', sfx: 'fanfare', label: '这手牌我闭着眼睛都能赢' },
+  { key: 'mercy', emoji: '🙏', short: '大佬轻虐', sfx: 'undo', label: '各位大佬手下留情啊' },
+  { key: 'bluff', emoji: '🕵️', short: '别演了', sfx: 'tap', label: '别演了你手里肯定有好牌' },
+  { key: 'sweat', emoji: '💦', short: '汗流浃背', sfx: 'splat', label: '汗流浃背了压力拉满' },
+  { key: 'luck', emoji: '🧧', short: '锦鲤附体', sfx: 'flower', label: '锦鲤附体今天牌运起飞' },
+  { key: 'tea', emoji: '🧋', short: '请喝奶茶', sfx: 'cheers', label: '谁赢最多请全桌喝奶茶' },
+  { key: 'cheers', emoji: '🍻', short: '全桌干杯', sfx: 'cheers', label: '牌友相聚来来来干一杯' },
+  { key: 'double', emoji: '🔥', short: '下把翻倍', sfx: 'score', label: '不服再来下把直接翻倍' }
 ];
 
 export const ROULETTE_PROMPTS = [
   '谁请喝奶茶',
-  '谁发下一把牌',
-  '谁来洗牌',
-  '谁表演才艺',
+  '谁来洗牌发牌',
+  '谁表演个才艺',
+  '下局谁先出',
   '谁去拿零食'
 ];

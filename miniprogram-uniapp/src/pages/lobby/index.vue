@@ -1,5 +1,6 @@
 <template>
   <view class="page" :class="'theme-' + currentTheme">
+    <scroll-view scroll-y class="lobby-scroll" :scroll-top="lobbyScrollTop" :scroll-with-animation="false">
     <!-- SEAMLESS HERO HEADER FLOWING INTO STATUS BAR (1:1 FROM H5 SCREENSHOT) -->
     <view class="hero-header" :style="{ paddingTop: heroPadTop + 'px' }">
       <view class="hero-cards">
@@ -231,18 +232,21 @@
         </view>
       </template>
     </view>
+    </scroll-view>
 
-    <!-- STYLE A: FLOATING ROUNDED PILL 2-BUTTON BOTTOM DOCK -->
-    <view class="lobby-dock-wrap">
-      <view class="lobby-dock">
-        <view class="ld-btn" :class="{ active: lobbyTab === 'home' }" @tap="switchLobbyTab('home')">
-          <text class="ld-ic">🏠</text>
-          <text class="ld-lb">开桌大厅</text>
+    <!-- NATIVE APP-STYLE SOLID BOTTOM TABBAR (FLUSH TO BOTTOM, ZERO PEEKING CONTENT) -->
+    <view class="app-tabbar">
+      <view class="tabbar-item" :class="{ active: lobbyTab === 'home' }" @tap="switchLobbyTab('home')">
+        <view class="tabbar-pill">
+          <text class="tabbar-ic">🏠</text>
+          <text class="tabbar-lb">开桌大厅</text>
         </view>
-        <view class="ld-btn" :class="{ active: lobbyTab === 'recent' }" @tap="switchLobbyTab('recent')">
-          <text class="ld-ic">🕒</text>
-          <text class="ld-lb">最近房间</text>
-          <text v-if="authState.recentRooms.length > 0" class="ld-badge">{{ authState.recentRooms.length }}</text>
+      </view>
+      <view class="tabbar-item" :class="{ active: lobbyTab === 'recent' }" @tap="switchLobbyTab('recent')">
+        <view class="tabbar-pill">
+          <text class="tabbar-ic">🕒</text>
+          <text class="tabbar-lb">最近房间</text>
+          <text v-if="authState.recentRooms.length > 0" class="tabbar-badge">{{ authState.recentRooms.length }}</text>
         </view>
       </view>
     </view>
@@ -313,6 +317,7 @@ const creating = ref(false);
 const joining = ref(false);
 const showVipModal = ref(false);
 const lobbyTab = ref('home');
+const lobbyScrollTop = ref(0);
 
 const avatarSrc = computed(() => resolveAvatarSrc(avatarId.value));
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
@@ -324,9 +329,10 @@ function switchLobbyTab(tab) {
   if (lobbyTab.value === tab) return;
   playSfx('tap');
   lobbyTab.value = tab;
-  try {
-    uni.pageScrollTo({ scrollTop: 0, duration: 120 });
-  } catch (_) {}
+  lobbyScrollTop.value = lobbyScrollTop.value === 0 ? 0.01 : 0;
+  setTimeout(() => {
+    lobbyScrollTop.value = 0;
+  }, 16);
   if (tab === 'recent') {
     refreshMe().catch(() => {});
   }
@@ -548,10 +554,18 @@ async function activateVip(plan) {
 
 <style scoped lang="scss">
 .page {
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
   color: var(--ink);
-  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+.lobby-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
 }
 
 .hero-header {
@@ -680,7 +694,7 @@ async function activateVip(plan) {
 }
 
 .main-wrap {
-  padding: 0 28rpx;
+  padding: 0 28rpx 36rpx;
   margin-top: -36rpx;
   position: relative;
   z-index: 3;
@@ -1333,55 +1347,59 @@ async function activateVip(plan) {
   font-size: 26rpx;
 }
 
-.lobby-dock-wrap {
-  position: fixed;
-  left: 28rpx;
-  right: 28rpx;
-  bottom: calc(24rpx + env(safe-area-inset-bottom));
+.app-tabbar {
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 12rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1rpx solid var(--border-soft);
+  box-shadow: 0 -10rpx 28rpx -14rpx rgba(15, 23, 42, 0.22);
+  position: relative;
   z-index: 60;
 }
 
-.lobby-dock {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  padding: 12rpx;
-  border-radius: 32rpx;
-  background: var(--surface);
-  border: 1rpx solid var(--border-soft);
-  box-shadow: 0 18rpx 42rpx -12rpx rgba(15, 23, 42, 0.28);
+.tabbar-item {
+  flex: 1;
+  min-width: 0;
 }
 
-.ld-btn {
-  flex: 1;
-  height: 88rpx;
+.tabbar-pill {
+  height: 84rpx;
   border-radius: 24rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10rpx;
   color: var(--ink-muted);
-  font-size: 26rpx;
-  font-weight: 800;
+  background: transparent;
+  transition: transform 0.12s ease, background 0.15s ease;
 }
 
-.ld-btn.active {
+.tabbar-item:active .tabbar-pill {
+  transform: scale(0.97);
+}
+
+.tabbar-item.active .tabbar-pill {
   background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
   color: var(--brand-ink);
-  box-shadow: 0 10rpx 22rpx -8rpx rgba(50, 53, 184, 0.45);
+  box-shadow: 0 8rpx 20rpx -8rpx rgba(50, 53, 184, 0.45);
 }
 
-.ld-ic {
+.tabbar-ic {
   font-size: 30rpx;
   line-height: 1;
 }
 
-.ld-lb {
+.tabbar-lb {
   font-size: 26rpx;
   font-weight: 800;
 }
 
-.ld-badge {
+.tabbar-badge {
   min-width: 34rpx;
   height: 34rpx;
   line-height: 34rpx;
@@ -1394,7 +1412,7 @@ async function activateVip(plan) {
   color: var(--brand);
 }
 
-.ld-btn.active .ld-badge {
+.tabbar-item.active .tabbar-badge {
   background: rgba(255, 255, 255, 0.24);
   color: var(--brand-ink);
 }
