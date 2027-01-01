@@ -816,6 +816,52 @@ app.get('/api/qr', async (req, res) => {
   }
 });
 
+// Real-time Mandarin TTS MP3 endpoint for WeChat Mini Program voice announcements (in-memory LRU cache)
+const ttsAudioCache = new Map();
+app.get('/api/tts', async (req, res) => {
+  const raw = String(req.query.text || '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
+  if (!raw) return res.status(400).json({ error: 'empty_text' });
+
+  const spd = Math.max(3, Math.min(7, Math.round(Number(req.query.spd) || 5)));
+  const cacheKey = `${spd}:${raw}`;
+  const cached = ttsAudioCache.get(cacheKey);
+  if (cached) {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', String(cached.length));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(cached);
+  }
+
+  try {
+    const url = `https://fanyi.baidu.com/gettts?lan=zh&text=${encodeURIComponent(raw)}&spd=${spd}&source=web`;
+    const upstream = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
+      },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!upstream.ok) return res.status(502).json({ error: 'tts_upstream_error' });
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length < 200) return res.status(502).json({ error: 'tts_empty_audio' });
+    if (ttsAudioCache.size >= 240) {
+      const oldestKey = ttsAudioCache.keys().next().value;
+      if (oldestKey) ttsAudioCache.delete(oldestKey);
+    }
+    ttsAudioCache.set(cacheKey, buf);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.end(buf);
+  } catch (err) {
+    console.warn('TTS error:', err.message);
+    res.status(502).json({ error: 'tts_timeout' });
+  }
+});
+
 // Create a new room
 app.post('/api/rooms', (req, res) => {
   const playerId = resolveActorId(req, req.body?.playerId);

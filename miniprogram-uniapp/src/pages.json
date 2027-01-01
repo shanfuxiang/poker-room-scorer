@@ -3,8 +3,7 @@
     {
       "path": "pages/lobby/index",
       "style": {
-        "navigationBarTitleText": "熊猫牌桌记分",
-        "navigationBarBackgroundColor": "#272a99",
+        "navigationStyle": "custom",
         "navigationBarTextStyle": "white",
         "backgroundColor": "#f1f4fa"
       }
@@ -12,8 +11,7 @@
     {
       "path": "pages/room/index",
       "style": {
-        "navigationBarTitleText": "熊猫牌桌记分",
-        "navigationBarBackgroundColor": "#272a99",
+        "navigationStyle": "custom",
         "navigationBarTextStyle": "white",
         "backgroundColor": "#f1f4fa",
         "enablePullDownRefresh": false

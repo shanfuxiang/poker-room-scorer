@@ -3,8 +3,8 @@ import { ref } from 'vue';
 const THEME_KEY = 'poker_mp_theme_v1';
 
 export const THEMES = [
-  { id: 'indigo', name: '皇家云瓷蓝', swatch: '#3235b8', navBg: '#272a99' },
-  { id: 'jade', name: '翡翠牌室', swatch: '#0d6d53', navBg: '#0b5c46' },
+  { id: 'indigo', name: '典雅蓝韵', swatch: '#3235b8', navBg: '#272a99' },
+  { id: 'jade', name: '翡翠牌桌', swatch: '#0d6d53', navBg: '#0b5c46' },
   { id: 'dark', name: '暗夜黑金', swatch: '#dfa94b', navBg: '#141923' }
 ];
 

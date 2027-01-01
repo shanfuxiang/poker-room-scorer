@@ -4,11 +4,12 @@ export const POT_ID = '__POT__';
 
 export const AVATAR_CATEGORIES = [
   { id: 'abstract', label: '🤪 抽象' },
-  { id: 'meme', label: '🔥 爆款' }
+  { id: 'meme', label: '🔥 爆款' },
+  { id: 'classic', label: '🐾 萌宠' }
 ];
 
 export const AVATAR_LIST = [
-  // 20 🤪 抽象表情包（与原版 H5 完全一致）
+  // 20 🤪 抽象表情包（1:1 匹配原版 H5）
   { id: 'orig_card_cat', label: '仰拍亮牌猫', category: 'abstract', file: 'orig_card_cat.jpg', premium: false },
   { id: 'orig_cold_hoodie', label: '冷漠卫衣', category: 'abstract', file: 'orig_cold_hoodie.jpg', premium: false },
   { id: 'orig_brick_hamster', label: '举砖暴躁鼠', category: 'abstract', file: 'orig_brick_hamster.jpg', premium: false },
@@ -25,12 +26,12 @@ export const AVATAR_LIST = [
   { id: 'abs_watergun_dog', label: '水枪呲你', category: 'abstract', file: 'abs_watergun_dog.jpg', premium: false },
   { id: 'abs_point_husky', label: '就你二哈', category: 'abstract', file: 'abs_point_husky.jpg', premium: false },
   { id: 'abs_poker_frog', label: '打牌墨镜蛙', category: 'abstract', file: 'abs_poker_frog.jpg', premium: false },
-  { id: 'abs_huh_doodle', label: '啊这简笔', category: 'abstract', file: 'abs_huh_doodle.jpg', premium: true },
-  { id: 'abs_tea_panda', label: '喝茶熊猫', category: 'abstract', file: 'abs_tea_panda.jpg', premium: true },
-  { id: 'abs_phone_cat', label: '熬夜看机', category: 'abstract', file: 'abs_phone_cat.jpg', premium: true },
-  { id: 'abs_gold_duck', label: '金链大白鸭', category: 'abstract', file: 'abs_gold_duck.jpg', premium: true },
+  { id: 'abs_huh_doodle', label: '啊这简笔', category: 'abstract', file: 'abs_huh_doodle.jpg', premium: false },
+  { id: 'abs_tea_panda', label: '喝茶熊猫', category: 'abstract', file: 'abs_tea_panda.jpg', premium: false },
+  { id: 'abs_phone_cat', label: '熬夜看机', category: 'abstract', file: 'abs_phone_cat.jpg', premium: false },
+  { id: 'abs_gold_duck', label: '金链大白鸭', category: 'abstract', file: 'abs_gold_duck.jpg', premium: false },
 
-  // 20 🔥 爆款表情包（与原版 H5 完全一致）
+  // 20 🔥 爆款表情包（1:1 匹配原版 H5）
   { id: 'meme_panda_rich', label: '暴富熊猫', category: 'meme', file: 'meme_panda_rich.jpg', premium: false },
   { id: 'meme_doge_smug', label: '狗头保命', category: 'meme', file: 'meme_doge_smug.jpg', premium: false },
   { id: 'meme_cat_shock', label: '震惊猫', category: 'meme', file: 'meme_cat_shock.jpg', premium: false },
@@ -48,9 +49,19 @@ export const AVATAR_LIST = [
   { id: 'meme_salted_fish', label: '躺平咸鱼', category: 'meme', file: 'meme_salted_fish.jpg', premium: false },
   { id: 'meme_koi', label: '暴富锦鲤', category: 'meme', file: 'meme_koi.jpg', premium: false },
   { id: 'meme_panda_sweat', label: '无语流汗', category: 'meme', file: 'meme_panda_sweat.jpg', premium: false },
-  { id: 'meme_pig_king', label: '欧皇猪猪', category: 'meme', file: 'meme_pig_king.jpg', premium: true },
-  { id: 'meme_monkey_giggle', label: '捂嘴偷笑', category: 'meme', file: 'meme_monkey_giggle.jpg', premium: true },
-  { id: 'meme_bunny_god', label: '牌桌战神', category: 'meme', file: 'meme_bunny_god.jpg', premium: true }
+  { id: 'meme_pig_king', label: '欧皇猪猪', category: 'meme', file: 'meme_pig_king.jpg', premium: false },
+  { id: 'meme_monkey_giggle', label: '捂嘴偷笑', category: 'meme', file: 'meme_monkey_giggle.jpg', premium: false },
+  { id: 'meme_bunny_god', label: '牌桌战神', category: 'meme', file: 'meme_bunny_god.jpg', premium: false },
+
+  // 8 🐾 经典萌宠（1:1 匹配原版 H5）
+  { id: 'bunny', label: '软萌兔', category: 'classic', file: 'classic_bunny.jpg', premium: false },
+  { id: 'boss', label: '牌神哥', category: 'classic', file: 'classic_boss.jpg', premium: false },
+  { id: 'shiba', label: '招财柴', category: 'classic', file: 'classic_shiba.jpg', premium: false },
+  { id: 'cat', label: '布偶猫', category: 'classic', file: 'classic_cat.jpg', premium: false },
+  { id: 'panda', label: '滚滚', category: 'classic', file: 'classic_panda.jpg', premium: false },
+  { id: 'fox', label: '灵狐', category: 'classic', file: 'classic_fox.jpg', premium: false },
+  { id: 'spade', label: '黑桃A', category: 'classic', file: 'classic_spade.jpg', premium: false },
+  { id: 'heart', label: '红桃A', category: 'classic', file: 'classic_heart.jpg', premium: false }
 ];
 
 export function resolveAvatarSrc(id) {
@@ -63,17 +74,17 @@ export function resolveAvatarSrc(id) {
 }
 
 export function pickRandomAvatar(cur = '') {
-  const free = AVATAR_LIST.filter((a) => !a.premium && a.id !== cur);
-  const chosen = free[Math.floor(Math.random() * free.length)] || AVATAR_LIST[0];
+  const pool = AVATAR_LIST.filter((a) => a.id !== cur);
+  const chosen = pool[Math.floor(Math.random() * pool.length)] || AVATAR_LIST[0];
   return chosen.id;
 }
 
 export const SEAT_PRESETS = [
   { count: 2, label: '2人', sub: '单挑' },
   { count: 3, label: '3人', sub: '斗地主' },
-  { count: 4, label: '4人', sub: '标准桌' },
-  { count: 6, label: '6人', sub: '聚会局' },
-  { count: 8, label: '8人', sub: '大牌桌' }
+  { count: 4, label: '4人', sub: '经典桌' },
+  { count: 5, label: '5人', sub: '围坐' },
+  { count: 6, label: '6人', sub: '大桌' }
 ];
 
 export const FUN_NICKNAMES = [
@@ -106,12 +117,12 @@ export const POKE_PROPS = [
 ];
 
 export const TAKEOVER_EFFECTS = [
-  { id: 'king_bomb', emoji: '🚀', name: '超级王炸霸屏', desc: '全屏冲击波核爆动效', premium: false },
-  { id: 'gold_rain', emoji: '💰', name: '冠军金币雨', desc: '满屏金色荣耀雨', premium: true },
-  { id: 'spring_bloom', emoji: '🌸', name: '春天满屏花雨', desc: '唯美樱花飘落霸屏', premium: true },
-  { id: 'lightning_ko', emoji: '⚡', name: '雷霆暴击清场', desc: '全屏闪电震撼特效', premium: true },
-  { id: 'meteor_luck', emoji: '🌠', name: '锦鲤流星转运', desc: '流星许愿欧气拉满', premium: true },
-  { id: 'roast_stamp', emoji: '🔥', name: '全场高能盖章', desc: '热梗印章霸屏欢呼', premium: true }
+  { id: 'king_bomb', emoji: '🚀', name: '超级王炸霸屏', desc: '全屏冲击波核爆动效', accent: '#ef4444', premium: false },
+  { id: 'gold_rain', emoji: '💰', name: '冠军金币雨', desc: '满屏金色荣耀雨', accent: '#f59e0b', premium: true },
+  { id: 'spring_bloom', emoji: '🌸', name: '春天满屏花雨', desc: '唯美樱花飘落霸屏', accent: '#ec4899', premium: true },
+  { id: 'lightning_ko', emoji: '⚡', name: '雷霆暴击清场', desc: '全屏闪电震撼特效', accent: '#eab308', premium: true },
+  { id: 'meteor_luck', emoji: '🌠', name: '锦鲤流星转运', desc: '流星许愿欧气拉满', accent: '#38bdf8', premium: true },
+  { id: 'roast_stamp', emoji: '🔥', name: '全场高能盖章', desc: '热梗印章霸屏欢呼', accent: '#f97316', premium: true }
 ];
 
 export const QUICK_TAUNTS = [
