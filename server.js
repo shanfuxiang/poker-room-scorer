@@ -1303,7 +1303,7 @@ function computeWavSpeechGainDb(wavBuf, targetDb = -15.5) {
 
 function buildTtsLevelingFilter(gainDb = 0) {
   const g = Number.isFinite(gainDb) ? gainDb.toFixed(1) : '0.0';
-  return `silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=85,volume=${g}dB,acompressor=threshold=-16dB:ratio=3:attack=5:release=80:knee=6:makeup=0,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.45`;
+  return `silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=85,volume=${g}dB,acompressor=threshold=-16dB:ratio=3:attack=5:release=80:knee=6:makeup=1,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.45`;
 }
 
 function prepareCosyVoiceText(text) {
