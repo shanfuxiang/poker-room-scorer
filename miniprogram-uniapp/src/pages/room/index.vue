@@ -1,8 +1,8 @@
 <template>
   <view class="page" :class="'theme-' + currentTheme">
-    <!-- SEAMLESS CUSTOM TOP HEADER (CLEARS STATUS BAR & WECHAT CAPSULE) -->
-    <view class="hero-header" :style="{ paddingTop: headerPadTop + 'px', paddingRight: headerPadRight + 'px' }" v-if="room">
-      <view class="header-row">
+    <!-- SEAMLESS CUSTOM TOP HEADER (ROW 1 CLEARS WECHAT CAPSULE; ROW 2 FULL-WIDTH TOOLBAR) -->
+    <view class="hero-header" :style="{ paddingTop: headerPadTop + 'px' }" v-if="room">
+      <view class="header-row" :style="{ paddingRight: headerPadRight + 'px' }">
         <view class="glass-circle" @tap="goLobby">🏠</view>
 
         <view class="header-center" @tap="showQrModal = true">
@@ -11,23 +11,33 @@
             <view class="pulse-dot" :class="{ online: wsConnected }"></view>
             <text>{{ wsConnected ? `${room.seats.length}/${room.maxSeats}人` : '重连中' }}</text>
             <text class="sep">·</text>
-            <text class="qr-hint">扫码进房</text>
+            <text class="qr-hint">扫码进房 ›</text>
           </view>
         </view>
+      </view>
 
-        <view class="glass-capsule">
-          <view class="cap-btn" @tap="onCycleTheme">🎨</view>
-          <view class="cap-div"></view>
-          <view class="cap-btn" :class="{ muted: !soundEnabled }" @tap="showVoiceModal = true">
-            <text>{{ !soundEnabled ? '🔇' : ttsEnabled ? '🔊' : '🔔' }}</text>
-          </view>
-          <view class="cap-div"></view>
-          <view class="cap-btn" @tap="showSettingsModal = true">⚙️</view>
+      <!-- FULL-WIDTH 4-BUTTON COMFORTABLE GLASS TOOLBAR (ZERO CAPSULE CROWDING) -->
+      <view class="header-tools-bar">
+        <view class="ht-btn" :class="{ muted: !soundEnabled }" @tap="openVoiceModal('packs')">
+          <text class="ht-ic">{{ !soundEnabled ? '🔇' : ttsEnabled ? '🔊' : '🔔' }}</text>
+          <text class="ht-lb">{{ !soundEnabled ? '静音' : ttsEnabled ? '语音' : '音效' }}</text>
         </view>
+        <view class="ht-btn" @tap="onCycleTheme">
+          <text class="ht-ic">🎨</text>
+          <text class="ht-lb">皮肤</text>
+        </view>
+        <view class="ht-btn" @tap="showSettingsModal = true">
+          <text class="ht-ic">⚙️</text>
+          <text class="ht-lb">设置</text>
+        </view>
+        <button class="ht-btn ht-share-btn" open-type="share">
+          <text class="ht-ic">📤</text>
+          <text class="ht-lb">邀请</text>
+        </button>
       </view>
     </view>
 
-    <!-- ROW 2: UNIFIED 3-TAB BAR + TABLE/LIST LAYOUT + SHARE -->
+    <!-- ROW 2: UNIFIED 3-TAB BAR + TABLE/LIST LAYOUT -->
     <view class="sub-bar" v-if="room">
       <view class="seg-tabs">
         <view class="seg-tab" :class="{ active: tabIndex === 0 }" @tap="switchTab(0)">
@@ -45,8 +55,6 @@
       <view class="layout-chip" @tap="toggleLayoutMode">
         <text>{{ layoutMode === 'table' ? '🪑 围坐' : '☰ 列表' }}</text>
       </view>
-
-      <button class="share-chip" open-type="share">邀请</button>
     </view>
 
     <!-- STATUS STRIPS -->
@@ -2290,9 +2298,9 @@ function openPoster() {
 }
 
 .hero-header {
-  padding: 88rpx 200rpx 22rpx 24rpx;
-  border-bottom-left-radius: 38rpx;
-  border-bottom-right-radius: 38rpx;
+  padding: 88rpx 24rpx 20rpx 24rpx;
+  border-bottom-left-radius: 36rpx;
+  border-bottom-right-radius: 36rpx;
   background: linear-gradient(152deg, var(--brand) 0%, var(--brand-2) 100%);
   color: var(--brand-ink);
   flex-shrink: 0;
@@ -2306,20 +2314,20 @@ function openPoster() {
 .header-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10rpx;
+  gap: 14rpx;
+  box-sizing: border-box;
 }
 
 .glass-circle {
-  width: 62rpx;
-  height: 62rpx;
+  width: 64rpx;
+  height: 64rpx;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.16);
   border: 1rpx solid rgba(255, 255, 255, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: 30rpx;
   flex-shrink: 0;
 }
 
@@ -2328,11 +2336,11 @@ function openPoster() {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
 }
 
 .room-title {
-  font-size: 28rpx;
+  font-size: 30rpx;
   font-weight: 800;
   max-width: 100%;
   overflow: hidden;
@@ -2344,7 +2352,7 @@ function openPoster() {
   display: flex;
   align-items: center;
   gap: 6rpx;
-  font-size: 20rpx;
+  font-size: 21rpx;
   opacity: 0.92;
   margin-top: 2rpx;
 }
@@ -2368,34 +2376,56 @@ function openPoster() {
   font-weight: 700;
 }
 
-.glass-capsule {
-  height: 62rpx;
-  padding: 0 6rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1rpx solid rgba(255, 255, 255, 0.28);
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
+.header-tools-bar {
+  margin-top: 16rpx;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
 }
 
-.cap-btn {
-  width: 48rpx;
-  height: 48rpx;
+.ht-btn {
+  height: 66rpx;
+  border-radius: 20rpx;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1rpx solid rgba(255, 255, 255, 0.24);
+  color: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8rpx;
+  box-sizing: border-box;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.ht-btn:active {
+  transform: scale(0.96);
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.ht-btn.muted {
+  opacity: 0.68;
+}
+
+.ht-share-btn {
+  margin: 0;
+  padding: 0;
+  line-height: 1;
+  font-size: inherit;
+}
+
+.ht-share-btn::after {
+  border: none;
+}
+
+.ht-ic {
   font-size: 26rpx;
+  line-height: 1;
 }
 
-.cap-btn.muted {
-  opacity: 0.55;
-}
-
-.cap-div {
-  width: 1rpx;
-  height: 22rpx;
-  background: rgba(255, 255, 255, 0.28);
+.ht-lb {
+  font-size: 23rpx;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .sub-bar {
@@ -2531,7 +2561,7 @@ function openPoster() {
 
 .danmaku-pill {
   position: fixed;
-  top: 175rpx;
+  top: 256rpx;
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
@@ -2557,7 +2587,7 @@ function openPoster() {
 }
 
 .pane-body {
-  padding: 4rpx 24rpx 172rpx;
+  padding: 4rpx 24rpx calc(204rpx + env(safe-area-inset-bottom));
 }
 
 /* OVAL VELVET FELT POKER TABLE */
@@ -3128,17 +3158,18 @@ function openPoster() {
 .ad-tag { font-size: 19rpx; padding: 4rpx 10rpx; border-radius: 8rpx; background: var(--surface-subtle); color: var(--ink-muted); }
 .ad-desc { font-size: 22rpx; color: var(--ink-muted); }
 
-/* DOCK */
+/* DOCK (STYLE A FLOATING ROUNDED PILL) */
 .dock-footer {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom));
   z-index: 60;
-  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
+  padding: 12rpx;
+  border-radius: 32rpx;
   background: var(--surface);
-  border-top: 1rpx solid var(--border-soft);
-  box-shadow: 0 -10rpx 28rpx -12rpx rgba(15, 23, 42, 0.14);
+  border: 1rpx solid var(--border-soft);
+  box-shadow: 0 18rpx 42rpx -12rpx rgba(15, 23, 42, 0.28);
   display: flex;
   align-items: center;
   gap: 10rpx;
@@ -3146,21 +3177,26 @@ function openPoster() {
 
 .dock-primary {
   flex: 1;
-  height: 84rpx;
+  height: 82rpx;
   border-radius: 22rpx;
   background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
   color: var(--brand-ink);
-  font-size: 24rpx;
+  font-size: 23rpx;
   font-weight: 900;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: 0 10rpx 22rpx -8rpx rgba(50, 53, 184, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.dock-primary:active {
+  transform: scale(0.97);
 }
 
 .dock-icon-btn {
-  width: 92rpx;
-  height: 84rpx;
+  width: 86rpx;
+  height: 82rpx;
   border-radius: 22rpx;
   background: var(--surface-subtle);
   border: 1rpx solid var(--border-soft);
@@ -3171,6 +3207,11 @@ function openPoster() {
   justify-content: center;
   gap: 2rpx;
   flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.dock-icon-btn:active {
+  transform: scale(0.95);
 }
 
 .dock-icon-btn.hot {

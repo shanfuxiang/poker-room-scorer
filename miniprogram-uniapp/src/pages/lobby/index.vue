@@ -26,180 +26,223 @@
 
     <!-- MAIN CONTENT WITH FLOATING OVERLAP CARD -->
     <view class="main-wrap">
-      <view class="kpi-bridge">
-        <!-- Profile Row -->
-        <view class="profile-row">
-          <button
-            class="avatar-btn"
-            open-type="chooseAvatar"
-            @chooseavatar="onChooseWxAvatar"
-            @tap="onTapAlbumFallback"
-          >
-            <image class="avatar-img" :src="avatarSrc" mode="aspectFill" />
-            <view class="avatar-cap"><text>相册</text></view>
-          </button>
-          <view class="name-col">
-            <text class="field-label">我的牌桌昵称（下次打开自动记住）</text>
-            <view class="name-row">
-              <input
-                class="name-input"
-                type="nickname"
-                v-model="nickname"
-                maxlength="16"
-                placeholder="输入昵称（如：祥、林66）"
-                placeholder-style="color: #94a3b8"
-                @blur="handleSaveProfile"
-                @change="onNicknameChange"
-              />
-              <view class="dice-btn" @tap="rollNickname">🎲</view>
-            </view>
-          </view>
-        </view>
-
-        <!-- EXACT 1:1 AVATAR GALLERY CONTROL ROW -->
-        <view class="gallery-bar">
-          <view class="cat-seg">
-            <view
-              v-for="cat in AVATAR_CATEGORIES"
-              :key="cat.id"
-              class="cat-tab"
-              :class="{ active: avCategory === cat.id }"
-              @tap="switchCategory(cat.id)"
+      <template v-if="lobbyTab === 'home'">
+        <view class="kpi-bridge">
+          <!-- Profile Row -->
+          <view class="profile-row">
+            <button
+              class="avatar-btn"
+              open-type="chooseAvatar"
+              @chooseavatar="onChooseWxAvatar"
+              @tap="onTapAlbumFallback"
             >
-              <text>{{ cat.label }}</text>
-            </view>
-          </view>
-          <view class="gallery-acts">
-            <view class="act-pill" @tap="rollAvatar"><text>🎲 随机</text></view>
-            <view class="act-pill accent" @tap="pickFromAlbum"><text>📷 相册</text></view>
-          </view>
-        </view>
-
-        <!-- EXACT 1:1 5-COLUMN × 3-ROW SCROLLABLE AVATAR GRID -->
-        <scroll-view scroll-y class="av-grid-scroll" show-scrollbar="false">
-          <view class="av-grid">
-            <view
-              v-for="av in visibleAvatars"
-              :key="av.id"
-              class="av-card"
-              :class="{ selected: avatarId === av.id }"
-              @tap="selectAvatar(av)"
-            >
-              <view class="av-img-wrap">
-                <image class="av-img" :src="`/static/memes/${av.file}`" mode="aspectFill" />
+              <image class="avatar-img" :src="avatarSrc" mode="aspectFill" />
+              <view class="avatar-cap"><text>相册</text></view>
+            </button>
+            <view class="name-col">
+              <text class="field-label">我的牌桌昵称（下次打开自动记住）</text>
+              <view class="name-row">
+                <input
+                  class="name-input"
+                  type="nickname"
+                  v-model="nickname"
+                  maxlength="16"
+                  placeholder="输入昵称（如：祥、林66）"
+                  placeholder-style="color: #94a3b8"
+                  @blur="handleSaveProfile"
+                  @change="onNicknameChange"
+                />
+                <view class="dice-btn" @tap="rollNickname">🎲</view>
               </view>
-              <text class="av-label">{{ av.label }}</text>
             </view>
           </view>
-        </scroll-view>
 
-        <!-- SINGLE-ROW HORIZONTAL SWIPEABLE SEAT COUNT PRESETS (2~12) -->
-        <view class="seat-section">
-          <view class="seat-label-row">
-            <text class="field-label mb0">开桌人数（左右滑动可选 2~12 人）</text>
-            <text class="brand-val">{{ maxSeats }} 人桌</text>
-          </view>
-          <scroll-view scroll-x class="seat-scroll" :show-scrollbar="false">
-            <view class="seat-row">
+          <!-- EXACT 1:1 AVATAR GALLERY CONTROL ROW -->
+          <view class="gallery-bar">
+            <view class="cat-seg">
               <view
-                v-for="sp in SEAT_PRESETS"
-                :key="sp.count"
-                class="seat-preset"
-                :class="{ active: maxSeats === sp.count }"
-                @tap="pickSeats(sp.count)"
+                v-for="cat in AVATAR_CATEGORIES"
+                :key="cat.id"
+                class="cat-tab"
+                :class="{ active: avCategory === cat.id }"
+                @tap="switchCategory(cat.id)"
               >
-                <text class="sp-main">{{ sp.label }}</text>
-                <text class="sp-sub">{{ sp.sub }}</text>
+                <text>{{ cat.label }}</text>
+              </view>
+            </view>
+            <view class="gallery-acts">
+              <view class="act-pill" @tap="rollAvatar"><text>🎲 随机</text></view>
+              <view class="act-pill accent" @tap="pickFromAlbum"><text>📷 相册</text></view>
+            </view>
+          </view>
+
+          <!-- EXACT 1:1 5-COLUMN × 3-ROW SCROLLABLE AVATAR GRID -->
+          <scroll-view scroll-y class="av-grid-scroll" show-scrollbar="false">
+            <view class="av-grid">
+              <view
+                v-for="av in visibleAvatars"
+                :key="av.id"
+                class="av-card"
+                :class="{ selected: avatarId === av.id }"
+                @tap="selectAvatar(av)"
+              >
+                <view class="av-img-wrap">
+                  <image class="av-img" :src="`/static/memes/${av.file}`" mode="aspectFill" />
+                </view>
+                <text class="av-label">{{ av.label }}</text>
               </view>
             </view>
           </scroll-view>
-        </view>
 
-        <button class="btn-brand" :loading="creating" @tap="handleCreateRoom">
-          ⊞ 开 {{ maxSeats }} 人桌（生成房间码）
-        </button>
-      </view>
-
-      <!-- Join Room Card -->
-      <view class="card-surface">
-        <view class="card-head">
-          <text class="card-title">输入房号或粘贴邀请链接加入</text>
-          <text class="brand-link" @tap="pasteRoomCode">自动识别房号</text>
-        </view>
-        <view class="join-row">
-          <input
-            class="code-input"
-            v-model="joinCode"
-            type="text"
-            maxlength="40"
-            placeholder="输入 8 位房号或粘贴微信邀请文案..."
-            placeholder-style="color: #94a3b8"
-          />
-          <button class="btn-soft-brand" :loading="joining" @tap="handleJoinRoom(joinCode)">进房</button>
-        </view>
-      </view>
-
-      <!-- 3 Curated Poker Lounge Themes (EXACT 1:1 FROM H5 SCREENSHOT) -->
-      <view class="card-surface">
-        <view class="card-head">
-          <text class="card-title">🎨 牌桌皮肤</text>
-          <text class="muted-hint">三套棋牌室主题一键切换</text>
-        </view>
-        <view class="theme-grid">
-          <view
-            v-for="t in THEMES"
-            :key="t.id"
-            class="theme-chip"
-            :class="{ active: currentTheme === t.id }"
-            @tap="onSelectTheme(t.id)"
-          >
-            <view class="swatch" :style="{ background: t.swatch }"></view>
-            <text>{{ t.name }}</text>
-          </view>
-        </view>
-      </view>
-
-      <!-- Cloud-Synced Recent Rooms -->
-      <view class="card-surface" v-if="authState.recentRooms.length > 0">
-        <view class="card-head">
-          <text class="card-title">最近去过的房间</text>
-          <text class="brand-link" @tap="handleRefreshMe">↻ 刷新云端</text>
-        </view>
-        <view class="recent-list">
-          <view
-            v-for="item in authState.recentRooms"
-            :key="item.roomCode"
-            class="recent-item"
-            @tap="handleJoinRoom(item.roomCode)"
-          >
-            <view class="recent-left">
-              <view class="recent-name-row">
-                <text class="recent-name">{{ item.name }}</text>
-                <text v-if="item.adFreeActive" class="badge-gold">免广告</text>
-                <text v-if="item.isHost" class="badge-host-sm">房主</text>
+          <!-- SINGLE-ROW HORIZONTAL SWIPEABLE SEAT COUNT PRESETS (2~12) -->
+          <view class="seat-section">
+            <view class="seat-label-row">
+              <text class="field-label mb0">开桌人数（左右滑动可选 2~12 人）</text>
+              <text class="brand-val">{{ maxSeats }} 人桌</text>
+            </view>
+            <scroll-view scroll-x class="seat-scroll" :show-scrollbar="false">
+              <view class="seat-row">
+                <view
+                  v-for="sp in SEAT_PRESETS"
+                  :key="sp.count"
+                  class="seat-preset"
+                  :class="{ active: maxSeats === sp.count }"
+                  @tap="pickSeats(sp.count)"
+                >
+                  <text class="sp-main">{{ sp.label }}</text>
+                  <text class="sp-sub">{{ sp.sub }}</text>
+                </view>
               </view>
-              <text class="recent-meta">
-                房号 {{ item.roomCode }} · {{ item.seatCount }}/{{ item.maxSeats }}人 · 第{{ item.epoch }}轮
-              </text>
-            </view>
-            <view class="recent-right">
-              <text class="recent-score" :class="item.myScore > 0 ? 'pos' : item.myScore < 0 ? 'neg' : ''">
-                {{ item.myScore > 0 ? '+' + item.myScore : item.myScore }}
-              </text>
-              <text class="recent-enter">进入 ›</text>
+            </scroll-view>
+          </view>
+
+          <button class="btn-brand" :loading="creating" @tap="handleCreateRoom">
+            ⊞ 开 {{ maxSeats }} 人桌（生成房间码）
+          </button>
+        </view>
+
+        <!-- Join Room Card -->
+        <view class="card-surface">
+          <view class="card-head">
+            <text class="card-title">输入房号或粘贴邀请链接加入</text>
+            <text class="brand-link" @tap="pasteRoomCode">自动识别房号</text>
+          </view>
+          <view class="join-row">
+            <input
+              class="code-input"
+              v-model="joinCode"
+              type="text"
+              maxlength="40"
+              placeholder="输入 8 位房号或粘贴微信邀请文案..."
+              placeholder-style="color: #94a3b8"
+            />
+            <button class="btn-soft-brand" :loading="joining" @tap="handleJoinRoom(joinCode)">进房</button>
+          </view>
+        </view>
+
+        <!-- 3 Curated Poker Lounge Themes -->
+        <view class="card-surface">
+          <view class="card-head">
+            <text class="card-title">🎨 牌桌皮肤</text>
+            <text class="muted-hint">三套棋牌室主题一键切换</text>
+          </view>
+          <view class="theme-grid">
+            <view
+              v-for="t in THEMES"
+              :key="t.id"
+              class="theme-chip"
+              :class="{ active: currentTheme === t.id }"
+              @tap="onSelectTheme(t.id)"
+            >
+              <view class="swatch" :style="{ background: t.swatch }"></view>
+              <text>{{ t.name }}</text>
             </view>
           </view>
         </view>
-      </view>
 
-      <!-- Traffic Master Banner Slot (auto-hidden for VIP) -->
-      <view v-if="showBanner" class="ad-slot">
-        <!-- #ifdef MP-WEIXIN -->
-        <ad v-if="bannerUnitId" :unit-id="bannerUnitId" ad-type="banner" />
-        <!-- #endif -->
-        <view v-if="!bannerUnitId" class="ad-placeholder" @tap="showVipModal = true">
-          <text class="ad-tag">特权</text>
-          <text class="ad-desc">开通 VIP 永久去广告 · 畅享全套霸屏与无水印战报</text>
+        <!-- Traffic Master Banner Slot (auto-hidden for VIP) -->
+        <view v-if="showBanner" class="ad-slot">
+          <!-- #ifdef MP-WEIXIN -->
+          <ad v-if="bannerUnitId" :unit-id="bannerUnitId" ad-type="banner" />
+          <!-- #endif -->
+          <view v-if="!bannerUnitId" class="ad-placeholder" @tap="showVipModal = true">
+            <text class="ad-tag">特权</text>
+            <text class="ad-desc">开通 VIP 永久去广告 · 畅享全套霸屏与无水印战报</text>
+          </view>
+        </view>
+      </template>
+
+      <!-- DEDICATED RECENT ROOMS TAB VIEW -->
+      <template v-else>
+        <view class="kpi-bridge recent-bridge">
+          <view class="card-head">
+            <text class="card-title">🔍 快速输入房号进房</text>
+            <text class="brand-link" @tap="pasteRoomCode">粘贴识别</text>
+          </view>
+          <view class="join-row">
+            <input
+              class="code-input"
+              v-model="joinCode"
+              type="text"
+              maxlength="40"
+              placeholder="输入 8 位房号或粘贴邀请文案..."
+              placeholder-style="color: #94a3b8"
+            />
+            <button class="btn-soft-brand" :loading="joining" @tap="handleJoinRoom(joinCode)">进房</button>
+          </view>
+        </view>
+
+        <view class="card-surface">
+          <view class="card-head">
+            <text class="card-title">🕒 最近去过的房间（{{ authState.recentRooms.length }}）</text>
+            <text class="brand-link" @tap="handleRefreshMe">↻ 刷新云端</text>
+          </view>
+          <view v-if="authState.recentRooms.length > 0" class="recent-list">
+            <view
+              v-for="item in authState.recentRooms"
+              :key="item.roomCode"
+              class="recent-item"
+              @tap="handleJoinRoom(item.roomCode)"
+            >
+              <view class="recent-left">
+                <view class="recent-name-row">
+                  <text class="recent-name">{{ item.name }}</text>
+                  <text v-if="item.adFreeActive" class="badge-gold">免广告</text>
+                  <text v-if="item.isHost" class="badge-host-sm">房主</text>
+                </view>
+                <text class="recent-meta">
+                  房号 {{ item.roomCode }} · {{ item.seatCount }}/{{ item.maxSeats }}人 · 第{{ item.epoch }}轮
+                </text>
+              </view>
+              <view class="recent-right">
+                <text class="recent-score" :class="item.myScore > 0 ? 'pos' : item.myScore < 0 ? 'neg' : ''">
+                  {{ item.myScore > 0 ? '+' + item.myScore : item.myScore }}
+                </text>
+                <text class="recent-enter">进入 ›</text>
+              </view>
+            </view>
+          </view>
+          <view v-else class="recent-empty">
+            <text class="recent-empty-ic">🃏</text>
+            <text class="recent-empty-t">还没有去过的牌桌记录</text>
+            <text class="recent-empty-s">开一桌或扫码加入好友房间后会自动保存在这里</text>
+            <button class="btn-brand recent-empty-btn" @tap="switchLobbyTab('home')">去开一桌</button>
+          </view>
+        </view>
+      </template>
+    </view>
+
+    <!-- STYLE A: FLOATING ROUNDED PILL 2-BUTTON BOTTOM DOCK -->
+    <view class="lobby-dock-wrap">
+      <view class="lobby-dock">
+        <view class="ld-btn" :class="{ active: lobbyTab === 'home' }" @tap="switchLobbyTab('home')">
+          <text class="ld-ic">🏠</text>
+          <text class="ld-lb">开桌大厅</text>
+        </view>
+        <view class="ld-btn" :class="{ active: lobbyTab === 'recent' }" @tap="switchLobbyTab('recent')">
+          <text class="ld-ic">🕒</text>
+          <text class="ld-lb">最近房间</text>
+          <text v-if="authState.recentRooms.length > 0" class="ld-badge">{{ authState.recentRooms.length }}</text>
         </view>
       </view>
     </view>
@@ -269,12 +312,25 @@ const joinCode = ref('');
 const creating = ref(false);
 const joining = ref(false);
 const showVipModal = ref(false);
+const lobbyTab = ref('home');
 
 const avatarSrc = computed(() => resolveAvatarSrc(avatarId.value));
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
 const isVip = computed(() => isVipActive());
 const showBanner = computed(() => shouldShowBanner(null));
 const bannerUnitId = getBannerUnitId();
+
+function switchLobbyTab(tab) {
+  if (lobbyTab.value === tab) return;
+  playSfx('tap');
+  lobbyTab.value = tab;
+  try {
+    uni.pageScrollTo({ scrollTop: 0, duration: 120 });
+  } catch (_) {}
+  if (tab === 'recent') {
+    refreshMe().catch(() => {});
+  }
+}
 
 onLoad(() => {
   try {
@@ -495,7 +551,7 @@ async function activateVip(plan) {
   min-height: 100vh;
   background: var(--bg);
   color: var(--ink);
-  padding-bottom: 56rpx;
+  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
 }
 
 .hero-header {
@@ -1238,5 +1294,108 @@ async function activateVip(plan) {
   font-size: 22rpx;
   color: var(--ink-muted);
   text-align: center;
+}
+
+.recent-bridge {
+  padding: 24rpx;
+}
+
+.recent-empty {
+  padding: 56rpx 24rpx 36rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10rpx;
+}
+
+.recent-empty-ic {
+  font-size: 72rpx;
+  margin-bottom: 4rpx;
+}
+
+.recent-empty-t {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.recent-empty-s {
+  font-size: 22rpx;
+  color: var(--ink-muted);
+  margin-bottom: 16rpx;
+}
+
+.recent-empty-btn {
+  width: 280rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  font-size: 26rpx;
+}
+
+.lobby-dock-wrap {
+  position: fixed;
+  left: 28rpx;
+  right: 28rpx;
+  bottom: calc(24rpx + env(safe-area-inset-bottom));
+  z-index: 60;
+}
+
+.lobby-dock {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 12rpx;
+  border-radius: 32rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  box-shadow: 0 18rpx 42rpx -12rpx rgba(15, 23, 42, 0.28);
+}
+
+.ld-btn {
+  flex: 1;
+  height: 88rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  color: var(--ink-muted);
+  font-size: 26rpx;
+  font-weight: 800;
+}
+
+.ld-btn.active {
+  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
+  color: var(--brand-ink);
+  box-shadow: 0 10rpx 22rpx -8rpx rgba(50, 53, 184, 0.45);
+}
+
+.ld-ic {
+  font-size: 30rpx;
+  line-height: 1;
+}
+
+.ld-lb {
+  font-size: 26rpx;
+  font-weight: 800;
+}
+
+.ld-badge {
+  min-width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  padding: 0 10rpx;
+  border-radius: 999rpx;
+  text-align: center;
+  font-size: 20rpx;
+  font-weight: 900;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.ld-btn.active .ld-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: var(--brand-ink);
 }
 </style>
