@@ -1,6 +1,5 @@
 <template>
   <view class="page" :class="'theme-' + currentTheme">
-    <scroll-view scroll-y class="lobby-scroll" :scroll-top="lobbyScrollTop" :scroll-with-animation="false">
     <!-- SEAMLESS HERO HEADER FLOWING INTO STATUS BAR (1:1 FROM H5 SCREENSHOT) -->
     <view class="hero-header" :style="{ paddingTop: heroPadTop + 'px' }">
       <view class="hero-cards">
@@ -27,8 +26,7 @@
 
     <!-- MAIN CONTENT WITH FLOATING OVERLAP CARD -->
     <view class="main-wrap">
-      <template v-if="lobbyTab === 'home'">
-        <view class="kpi-bridge">
+      <view class="kpi-bridge">
           <!-- Profile Row -->
           <view class="profile-row">
             <button
@@ -171,84 +169,6 @@
             <text class="ad-desc">开通 VIP 永久去广告 · 畅享全套霸屏与无水印战报</text>
           </view>
         </view>
-      </template>
-
-      <!-- DEDICATED RECENT ROOMS TAB VIEW -->
-      <template v-else>
-        <view class="kpi-bridge recent-bridge">
-          <view class="card-head">
-            <text class="card-title">🔍 快速输入房号进房</text>
-            <text class="brand-link" @tap="pasteRoomCode">粘贴识别</text>
-          </view>
-          <view class="join-row">
-            <input
-              class="code-input"
-              v-model="joinCode"
-              type="text"
-              maxlength="40"
-              placeholder="输入 8 位房号或粘贴邀请文案..."
-              placeholder-style="color: #94a3b8"
-            />
-            <button class="btn-soft-brand" :loading="joining" @tap="handleJoinRoom(joinCode)">进房</button>
-          </view>
-        </view>
-
-        <view class="card-surface">
-          <view class="card-head">
-            <text class="card-title">🕒 最近去过的房间（{{ authState.recentRooms.length }}）</text>
-            <text class="brand-link" @tap="handleRefreshMe">↻ 刷新云端</text>
-          </view>
-          <view v-if="authState.recentRooms.length > 0" class="recent-list">
-            <view
-              v-for="item in authState.recentRooms"
-              :key="item.roomCode"
-              class="recent-item"
-              @tap="handleJoinRoom(item.roomCode)"
-            >
-              <view class="recent-left">
-                <view class="recent-name-row">
-                  <text class="recent-name">{{ item.name }}</text>
-                  <text v-if="item.adFreeActive" class="badge-gold">免广告</text>
-                  <text v-if="item.isHost" class="badge-host-sm">房主</text>
-                </view>
-                <text class="recent-meta">
-                  房号 {{ item.roomCode }} · {{ item.seatCount }}/{{ item.maxSeats }}人 · 第{{ item.epoch }}轮
-                </text>
-              </view>
-              <view class="recent-right">
-                <text class="recent-score" :class="item.myScore > 0 ? 'pos' : item.myScore < 0 ? 'neg' : ''">
-                  {{ item.myScore > 0 ? '+' + item.myScore : item.myScore }}
-                </text>
-                <text class="recent-enter">进入 ›</text>
-              </view>
-            </view>
-          </view>
-          <view v-else class="recent-empty">
-            <text class="recent-empty-ic">🃏</text>
-            <text class="recent-empty-t">还没有去过的牌桌记录</text>
-            <text class="recent-empty-s">开一桌或扫码加入好友房间后会自动保存在这里</text>
-            <button class="btn-brand recent-empty-btn" @tap="switchLobbyTab('home')">去开一桌</button>
-          </view>
-        </view>
-      </template>
-    </view>
-    </scroll-view>
-
-    <!-- NATIVE APP-STYLE SOLID BOTTOM TABBAR (FLUSH TO BOTTOM, ZERO PEEKING CONTENT) -->
-    <view class="app-tabbar">
-      <view class="tabbar-item" :class="{ active: lobbyTab === 'home' }" @tap="switchLobbyTab('home')">
-        <view class="tabbar-pill">
-          <text class="tabbar-ic">🏠</text>
-          <text class="tabbar-lb">开桌大厅</text>
-        </view>
-      </view>
-      <view class="tabbar-item" :class="{ active: lobbyTab === 'recent' }" @tap="switchLobbyTab('recent')">
-        <view class="tabbar-pill">
-          <text class="tabbar-ic">🕒</text>
-          <text class="tabbar-lb">最近房间</text>
-          <text v-if="authState.recentRooms.length > 0" class="tabbar-badge">{{ authState.recentRooms.length }}</text>
-        </view>
-      </view>
     </view>
 
     <!-- VIP Modal -->
@@ -301,7 +221,7 @@ import {
   pickRandomAvatar,
   pickRandomNickname
 } from '../../utils/constants';
-import { THEMES, currentTheme, setTheme } from '../../utils/theme';
+import { THEMES, currentTheme, setTheme, applyNavTheme } from '../../utils/theme';
 import { authState, ensureLoggedIn, refreshMe, saveMyProfile, isVipActive } from '../../utils/auth';
 import { apiRequest, uploadLocalAvatarFile, chooseAndUploadAvatar } from '../../utils/api';
 import { shouldShowBanner, getBannerUnitId } from '../../utils/ads';
@@ -316,8 +236,6 @@ const joinCode = ref('');
 const creating = ref(false);
 const joining = ref(false);
 const showVipModal = ref(false);
-const lobbyTab = ref('home');
-const lobbyScrollTop = ref(0);
 
 const avatarSrc = computed(() => resolveAvatarSrc(avatarId.value));
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
@@ -325,17 +243,15 @@ const isVip = computed(() => isVipActive());
 const showBanner = computed(() => shouldShowBanner(null));
 const bannerUnitId = getBannerUnitId();
 
-function switchLobbyTab(tab) {
-  if (lobbyTab.value === tab) return;
-  playSfx('tap');
-  lobbyTab.value = tab;
-  lobbyScrollTop.value = lobbyScrollTop.value === 0 ? 0.01 : 0;
-  setTimeout(() => {
-    lobbyScrollTop.value = 0;
-  }, 16);
-  if (tab === 'recent') {
-    refreshMe().catch(() => {});
-  }
+function syncRecentTabBadge() {
+  const n = (authState.recentRooms || []).length;
+  try {
+    if (n > 0) {
+      uni.setTabBarBadge({ index: 1, text: n > 99 ? '99+' : String(n) });
+    } else {
+      uni.removeTabBarBadge({ index: 1 });
+    }
+  } catch (_) {}
 }
 
 onLoad(() => {
@@ -344,12 +260,15 @@ onLoad(() => {
     const sb = Number(sys?.statusBarHeight) || 24;
     heroPadTop.value = sb + 10;
   } catch (_) {}
+  applyNavTheme();
 });
 
 onShow(async () => {
+  applyNavTheme();
   try {
     await ensureLoggedIn();
     await refreshMe().catch(() => {});
+    syncRecentTabBadge();
     if (authState.profile?.name) nickname.value = authState.profile.name;
     if (authState.profile?.avatar) {
       avatarId.value = authState.profile.avatar;
@@ -554,18 +473,10 @@ async function activateVip(plan) {
 
 <style scoped lang="scss">
 .page {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
+  min-height: 100vh;
   background: var(--bg);
   color: var(--ink);
-  overflow: hidden;
-}
-
-.lobby-scroll {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
+  padding-bottom: 36rpx;
 }
 
 .hero-header {
@@ -1345,75 +1256,5 @@ async function activateVip(plan) {
   height: 80rpx;
   line-height: 80rpx;
   font-size: 26rpx;
-}
-
-.app-tabbar {
-  flex-shrink: 0;
-  width: 100%;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  padding: 12rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
-  background: var(--surface);
-  border-top: 1rpx solid var(--border-soft);
-  box-shadow: 0 -10rpx 28rpx -14rpx rgba(15, 23, 42, 0.22);
-  position: relative;
-  z-index: 60;
-}
-
-.tabbar-item {
-  flex: 1;
-  min-width: 0;
-}
-
-.tabbar-pill {
-  height: 84rpx;
-  border-radius: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  color: var(--ink-muted);
-  background: transparent;
-  transition: transform 0.12s ease, background 0.15s ease;
-}
-
-.tabbar-item:active .tabbar-pill {
-  transform: scale(0.97);
-}
-
-.tabbar-item.active .tabbar-pill {
-  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
-  color: var(--brand-ink);
-  box-shadow: 0 8rpx 20rpx -8rpx rgba(50, 53, 184, 0.45);
-}
-
-.tabbar-ic {
-  font-size: 30rpx;
-  line-height: 1;
-}
-
-.tabbar-lb {
-  font-size: 26rpx;
-  font-weight: 800;
-}
-
-.tabbar-badge {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
-  padding: 0 10rpx;
-  border-radius: 999rpx;
-  text-align: center;
-  font-size: 20rpx;
-  font-weight: 900;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-
-.tabbar-item.active .tabbar-badge {
-  background: rgba(255, 255, 255, 0.24);
-  color: var(--brand-ink);
 }
 </style>

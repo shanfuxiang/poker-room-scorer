@@ -1577,7 +1577,7 @@ function onSwiperChange(e) {
 function goLobby() {
   const pages = getCurrentPages();
   if (pages.length > 1) uni.navigateBack();
-  else uni.reLaunch({ url: '/pages/lobby/index' });
+  else uni.switchTab({ url: '/pages/lobby/index' });
 }
 
 function onCycleTheme() {
@@ -2911,7 +2911,7 @@ function openPoster() {
 }
 
 .pane-body {
-  padding: 4rpx 24rpx 36rpx;
+  padding: 4rpx 24rpx calc(156rpx + env(safe-area-inset-bottom));
 }
 
 /* OVAL VELVET FELT POKER TABLE */
@@ -3482,13 +3482,16 @@ function openPoster() {
 .ad-tag { font-size: 19rpx; padding: 4rpx 10rpx; border-radius: 8rpx; background: var(--surface-subtle); color: var(--ink-muted); }
 .ad-desc { font-size: 22rpx; color: var(--ink-muted); }
 
-/* DOCK (SOLID FLUSH APP BOTTOM BAR, ZERO PEEKING CONTENT) */
+/* DOCK (FIXED SOLID FULL-WIDTH BOTTOM BAR, ZERO PEEKING CONTENT) */
 .dock-footer {
-  flex-shrink: 0;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   box-sizing: border-box;
-  position: relative;
   z-index: 60;
+  padding: 12rpx 20rpx calc(14rpx + constant(safe-area-inset-bottom));
   padding: 12rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1rpx solid var(--border-soft);

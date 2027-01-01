@@ -9,6 +9,15 @@
       }
     },
     {
+      "path": "pages/recent/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#f1f4fa",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
       "path": "pages/room/index",
       "style": {
         "navigationStyle": "custom",
@@ -27,6 +36,26 @@
       }
     }
   ],
+  "tabBar": {
+    "color": "#7b879c",
+    "selectedColor": "#d98a1c",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/lobby/index",
+        "text": "开桌大厅",
+        "iconPath": "static/tabbar/home.png",
+        "selectedIconPath": "static/tabbar/home-active.png"
+      },
+      {
+        "pagePath": "pages/recent/index",
+        "text": "最近房间",
+        "iconPath": "static/tabbar/recent.png",
+        "selectedIconPath": "static/tabbar/recent-active.png"
+      }
+    ]
+  },
   "globalStyle": {
     "navigationBarTextStyle": "white",
     "navigationBarTitleText": "熊猫牌桌记分",
