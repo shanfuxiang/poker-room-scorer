@@ -252,7 +252,7 @@ function buildRecentRoomsSummary(playerId) {
     list.push({
       roomCode: r.roomCode,
       name: r.name,
-      maxSeats: Math.max(r.seats.length, Math.min(8, Math.max(2, Number(r.maxSeats) || 4))),
+      maxSeats: Math.max(r.seats.length, Math.min(12, Math.max(2, Number(r.maxSeats) || 4))),
       seatCount: r.seats.length,
       epoch,
       txCount,
@@ -338,7 +338,7 @@ function getOnlinePlayerIds(roomCode) {
 function buildPublicRoomSnapshot(room) {
   const epoch = room.epoch || 1;
   const scores = computeRoomScores(room);
-  const maxSeats = Math.max(room.seats.length, Math.min(8, Math.max(2, Number(room.maxSeats) || 4)));
+  const maxSeats = Math.max(room.seats.length, Math.min(12, Math.max(2, Number(room.maxSeats) || 4)));
 
   // Archive per-epoch final standings for prior completed rounds
   const epochHistory = [];
@@ -958,7 +958,7 @@ app.post('/api/rooms', (req, res) => {
 
   const name = cleanStr(req.body?.playerName, 16, '房主');
   const avatar = cleanStr(req.body?.avatar, 80, 'meme_panda_rich');
-  const maxSeats = Math.min(8, Math.max(2, Math.round(Number(req.body?.maxSeats) || 4)));
+  const maxSeats = Math.min(12, Math.max(2, Math.round(Number(req.body?.maxSeats) || 4)));
   upsertProfile(playerId, name, avatar);
   const roomCode = genRoomCode();
   const now = Date.now();
@@ -1025,7 +1025,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
       room.updatedAt = Date.now();
       scheduleSave();
     } else {
-      const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
+      const cap = Math.min(12, Math.max(2, Number(room.maxSeats) || 4));
       if (room.seats.length >= cap) return res.status(400).json({ error: `该 ${cap} 人桌已坐满，房主可在设置中调整人数` });
       const defaultAvatars = ['meme_panda_rich', 'meme_doge_smug', 'meme_cat_shock', 'meme_capybara', 'meme_beaver', 'meme_frog_cool', 'meme_duck_rush', 'meme_koi'];
       const idx = room.seats.length;
@@ -1056,7 +1056,7 @@ app.post('/api/rooms/:code/seats', (req, res) => {
 
   const actorId = resolveActorId(req, req.body?.actorId);
   if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可添加线下代记座位' });
-  const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
+  const cap = Math.min(12, Math.max(2, Number(room.maxSeats) || 4));
   if (room.seats.length >= cap) return res.status(400).json({ error: `当前 ${cap} 人桌已坐满，请先在设置里扩容人数` });
 
   const seatId = 'seat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
@@ -1307,7 +1307,7 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
       if (reqMax < minAllowed) {
         return res.status(400).json({ error: `当前已有 ${room.seats.length} 人在座，座位数不能小于 ${minAllowed}` });
       }
-      room.maxSeats = Math.min(8, reqMax);
+      room.maxSeats = Math.min(12, reqMax);
     }
   }
   if (typeof req.body?.redPositive === 'boolean') room.redPositive = req.body.redPositive;

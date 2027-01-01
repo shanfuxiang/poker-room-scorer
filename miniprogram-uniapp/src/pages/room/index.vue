@@ -205,12 +205,23 @@
                 </view>
               </view>
 
-              <!-- EXTRA SEATS FOR 7-8 PLAYER TABLES -->
-              <view v-if="extraSlots.length > 0" class="table-extra-row">
+              <!-- EXTRA SEATS FOR 7-12 PLAYER TABLES -->
+              <view v-if="extraSlots.length > 0" class="table-extra-row" :class="'ext-' + Math.min(3, extraSlots.length)">
                 <view v-for="(slot, idx) in extraSlots" :key="'ext-' + idx" class="slot-wrap">
-                  <view v-if="slot.seat" class="seat-node compact" @tap="onSeatTap(slot.seat)">
-                    <view class="sn-av-wrap sm"><image class="sn-av" :src="resolveAvatarSrc(slot.seat.avatar)" mode="aspectFill" /></view>
+                  <view
+                    v-if="slot.seat"
+                    class="seat-node compact"
+                    :class="{ leader: leaderId === slot.seat.id }"
+                    @tap="onSeatTap(slot.seat)"
+                  >
+                    <view class="sn-av-wrap sm" :class="{ online: !slot.seat.isVirtual && isOnline(slot.seat.id), leader: leaderId === slot.seat.id }">
+                      <image class="sn-av" :src="resolveAvatarSrc(slot.seat.avatar)" mode="aspectFill" />
+                      <text v-if="leaderId === slot.seat.id" class="badge-crown">👑</text>
+                      <text v-if="room.dealerId === slot.seat.id" class="badge-dealer">庄</text>
+                      <view v-if="!slot.seat.isVirtual" class="sn-dot" :class="{ on: isOnline(slot.seat.id) }"></view>
+                    </view>
                     <text class="sn-name">{{ slot.seat.name }}</text>
+                    <text v-if="titles[slot.seat.id]" class="title-pill" :class="'t-' + titles[slot.seat.id].tone">{{ titles[slot.seat.id].text }}</text>
                     <view class="sn-score-pill sm" :class="scoreBgClass(scores[slot.seat.id] || 0)">
                       <text :class="scoreClass(scores[slot.seat.id] || 0)">{{ formatScore(scores[slot.seat.id] || 0) }}</text>
                     </view>
@@ -219,6 +230,7 @@
                   <view v-else class="seat-empty-slot compact" @tap="showQrModal = true">
                     <view class="empty-plus">+</view>
                     <text class="empty-lb">{{ slot.label }}</text>
+                    <text class="empty-sub">邀人</text>
                   </view>
                 </view>
               </view>
@@ -838,6 +850,23 @@
           <text class="set-t">红涨绿跌配色</text>
           <switch :checked="room.redPositive" color="#e03b35" @change="toggleSetting('redPositive', $event.detail.value)" />
         </view>
+        <view class="seat-cap-box" v-if="isHost">
+          <view class="seat-cap-head">
+            <text class="set-t">牌桌座位数（随时扩容）</text>
+            <text class="seat-cap-meta">当前 {{ room.seats.length }}/{{ room.maxSeats || 4 }} 人</text>
+          </view>
+          <view class="seat-cap-grid">
+            <view
+              v-for="n in [2, 3, 4, 5, 6, 7, 8, 9, 10, 12]"
+              :key="'cap-' + n"
+              class="seat-cap-btn"
+              :class="{ active: (room.maxSeats || 4) === n, disabled: n < room.seats.length }"
+              @tap="changeMaxSeats(n)"
+            >
+              <text>{{ n }}人</text>
+            </view>
+          </view>
+        </view>
         <view class="setting-actions" v-if="isHost">
           <button class="btn-soft-brand-full" @tap="addVirtualSeat">+ 添加线下代记座位</button>
           <button class="btn-danger" @tap="confirmResetEpoch">🔄 清零开启新一轮（保留历史总榜）</button>
@@ -932,7 +961,10 @@ import {
 import { RoomSocket } from '../../utils/ws';
 import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
 
-const CHART_COLORS = ['#3235b8', '#e03b35', '#0e9c7f', '#c97308', '#0284c7', '#be185d', '#7c3aed', '#059669'];
+const CHART_COLORS = [
+  '#3235b8', '#e03b35', '#0e9c7f', '#c97308', '#0284c7', '#be185d',
+  '#7c3aed', '#059669', '#ea580c', '#4f46e5', '#0d9488', '#db2777'
+];
 
 const headerPadTop = ref(48);
 const headerPadRight = ref(104);
@@ -1063,7 +1095,7 @@ const leaderId = computed(() => {
 
 const tableCount = computed(() => {
   if (!room.value) return 4;
-  return Math.min(8, Math.max(2, room.value.seats.length, Number(room.value.maxSeats) || 4));
+  return Math.min(12, Math.max(2, room.value.seats.length, Number(room.value.maxSeats) || 4));
 });
 
 const orderedSlots = computed(() => {
@@ -1103,8 +1135,12 @@ const rightSlot = computed(() => {
 const extraSlots = computed(() => {
   const n = tableCount.value;
   if (n <= 6) return [];
-  const out = [{ seat: orderedSlots.value[6], label: '左下' }];
-  if (n >= 8) out.push({ seat: orderedSlots.value[7], label: '右下' });
+  const labels = ['左下', '右下', '中下', '7号位', '8号位', '9号位'];
+  const out = [];
+  for (let i = 6; i < n; i++) {
+    const label = n <= 9 ? (labels[i - 6] || `${i + 1}号位`) : `${i + 1}号位`;
+    out.push({ seat: orderedSlots.value[i], label });
+  }
   return out;
 });
 
@@ -1969,6 +2005,17 @@ async function toggleSetting(field, val) {
   }
 }
 
+async function changeMaxSeats(n) {
+  if (!room.value || !isHost.value) return;
+  if (n < (room.value.seats?.length || 0)) {
+    uni.showToast({ title: `当前已有 ${room.value.seats.length} 人在座`, icon: 'none' });
+    return;
+  }
+  playSfx('tap');
+  await toggleSetting('maxSeats', n);
+  uni.showToast({ title: `已调整为 ${n} 人桌`, icon: 'none' });
+}
+
 async function addVirtualSeat() {
   try {
     const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/seats`, 'POST', {
@@ -2366,14 +2413,21 @@ function openPoster() {
 .table-extra-row {
   position: relative;
   z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  gap: 14rpx;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12rpx;
   margin-bottom: 16rpx;
 }
 
-.table-extra-row .slot-wrap {
-  flex: 1;
+.table-extra-row.ext-1 {
+  grid-template-columns: 1fr;
+  max-width: 260rpx;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.table-extra-row.ext-3 {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .poker-table-felt {
@@ -3058,6 +3112,13 @@ function openPoster() {
 .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 0; border-bottom: 1rpx solid var(--border-soft); gap: 16rpx; }
 .set-t { display: block; font-size: 26rpx; font-weight: 800; color: var(--ink); }
 .set-s { display: block; font-size: 20rpx; color: var(--ink-muted); margin-top: 4rpx; }
+.seat-cap-box { padding: 18rpx 0; border-bottom: 1rpx solid var(--border-soft); }
+.seat-cap-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
+.seat-cap-meta { font-size: 22rpx; font-weight: 700; color: var(--brand); }
+.seat-cap-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10rpx; }
+.seat-cap-btn { height: 64rpx; border-radius: 16rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); color: var(--ink); font-size: 23rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.seat-cap-btn.active { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.seat-cap-btn.disabled { opacity: 0.35; }
 .setting-actions { margin-top: 22rpx; display: flex; flex-direction: column; gap: 14rpx; }
 
 .adfree-hero { padding: 24rpx; border-radius: 22rpx; background: var(--amber-soft); border: 2rpx solid var(--gold-ring); margin-bottom: 20rpx; display: flex; flex-direction: column; gap: 8rpx; }

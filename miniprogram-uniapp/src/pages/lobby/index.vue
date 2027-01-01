@@ -856,20 +856,20 @@ async function activateVip(plan) {
 }
 
 .seat-grid {
-  display: flex;
-  gap: 12rpx;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10rpx;
 }
 
 .seat-preset {
-  flex: 1;
-  padding: 18rpx 6rpx;
-  border-radius: 22rpx;
+  padding: 14rpx 4rpx;
+  border-radius: 20rpx;
   background: var(--surface-subtle);
   border: 3rpx solid var(--border-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4rpx;
+  gap: 2rpx;
 }
 
 .seat-preset.active {

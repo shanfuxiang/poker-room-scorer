@@ -84,7 +84,12 @@ export const SEAT_PRESETS = [
   { count: 3, label: '3人', sub: '斗地主' },
   { count: 4, label: '4人', sub: '经典桌' },
   { count: 5, label: '5人', sub: '围坐' },
-  { count: 6, label: '6人', sub: '大桌' }
+  { count: 6, label: '6人', sub: '大桌' },
+  { count: 7, label: '7人', sub: '聚会桌' },
+  { count: 8, label: '8人', sub: '八人桌' },
+  { count: 9, label: '9人', sub: '满员局' },
+  { count: 10, label: '10人', sub: '十人桌' },
+  { count: 12, label: '12人', sub: '超大桌' }
 ];
 
 export const FUN_NICKNAMES = [
