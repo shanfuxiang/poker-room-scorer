@@ -12,7 +12,10 @@
             <text class="pill-dot" :class="{ ok: authState.ready }"></text>
             <text>{{ authState.mode === 'wechat' ? '微信独立账号 · 扫码实时联机' : '云端账号隔离 · 扫码实时联机' }}</text>
           </view>
-          <text class="hero-title">多人打牌记分</text>
+          <view class="hero-brand-row">
+            <image class="brand-mascot" src="/static/brand_panda.jpg" mode="aspectFill" />
+            <text class="hero-title">熊猫牌桌记分</text>
+          </view>
           <text class="hero-sub">多人数围坐牌桌 · 40款抽象表情包 · 弱网防丢分</text>
         </view>
         <view class="hero-right">
@@ -209,7 +212,7 @@
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">👑 牌桌记分宝 VIP 特权</text>
+          <text class="modal-title">👑 熊猫牌桌记分 VIP 特权</text>
           <text class="modal-close" @tap="showVipModal = false">✕</text>
         </view>
         <view class="vip-banner">
@@ -563,11 +566,26 @@ async function activateVip(plan) {
   background: #4ade80;
 }
 
+.hero-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 6rpx;
+}
+
+.brand-mascot {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 18rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8rpx 18rpx rgba(15, 23, 42, 0.25);
+  flex-shrink: 0;
+}
+
 .hero-title {
-  font-size: 46rpx;
+  font-size: 44rpx;
   font-weight: 900;
   letter-spacing: -0.5rpx;
-  margin-top: 4rpx;
 }
 
 .hero-sub {

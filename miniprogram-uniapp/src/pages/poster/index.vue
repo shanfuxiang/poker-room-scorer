@@ -30,7 +30,7 @@
 
       <view class="poster-foot">
         <text v-if="hdUnlocked" class="foot-vip">✨ VIP 高清无水印纪念版</text>
-        <text v-else class="foot-mark">由「多人打牌记分」小程序生成 · 纯净记分工具</text>
+        <text v-else class="foot-mark">由「熊猫牌桌记分」小程序生成 · 纯净记分工具</text>
       </view>
     </view>
 
@@ -176,7 +176,7 @@ function savePosterToAlbum() {
   if (!hdUnlocked.value) {
     ctx.setFillStyle('#94a3b8');
     ctx.setFontSize(11);
-    ctx.fillText('由「多人打牌记分」小程序生成', 32, h - 28);
+    ctx.fillText('由「熊猫牌桌记分」小程序生成', 32, h - 28);
   }
 
   ctx.draw(false, () => {

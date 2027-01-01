@@ -3,7 +3,7 @@
     {
       "path": "pages/lobby/index",
       "style": {
-        "navigationBarTitleText": "多人打牌记分",
+        "navigationBarTitleText": "熊猫牌桌记分",
         "navigationBarBackgroundColor": "#272a99",
         "navigationBarTextStyle": "white",
         "backgroundColor": "#f1f4fa"
@@ -12,7 +12,7 @@
     {
       "path": "pages/room/index",
       "style": {
-        "navigationBarTitleText": "多人记分牌桌",
+        "navigationBarTitleText": "熊猫牌桌记分",
         "navigationBarBackgroundColor": "#272a99",
         "navigationBarTextStyle": "white",
         "backgroundColor": "#f1f4fa",
@@ -22,7 +22,7 @@
     {
       "path": "pages/poster/index",
       "style": {
-        "navigationBarTitleText": "牌局战报海报",
+        "navigationBarTitleText": "熊猫牌桌记分 · 战报",
         "navigationBarBackgroundColor": "#272a99",
         "navigationBarTextStyle": "white",
         "backgroundColor": "#f1f4fa"
@@ -31,7 +31,7 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "white",
-    "navigationBarTitleText": "多人打牌记分",
+    "navigationBarTitleText": "熊猫牌桌记分",
     "navigationBarBackgroundColor": "#272a99",
     "backgroundColor": "#f1f4fa"
   }

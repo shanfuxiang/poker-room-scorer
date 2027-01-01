@@ -1,9 +1,9 @@
 {
-  "name": "牌桌记分宝",
+  "name": "熊猫牌桌记分",
   "appid": "__UNI__POKER_SCORER",
   "description": "多人实时联机桌游扑克记分工具",
-  "versionName": "1.0.0",
-  "versionCode": "100",
+  "versionName": "1.1.2",
+  "versionCode": "112",
   "transformPx": false,
   "mp-weixin": {
     "appid": "wx5a278f2d6c4dd70b",
@@ -24,7 +24,7 @@
     "usingComponents": true
   },
   "h5": {
-    "title": "牌桌记分宝",
+    "title": "熊猫牌桌记分",
     "router": {
       "mode": "hash"
     }

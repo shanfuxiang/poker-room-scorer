@@ -938,7 +938,7 @@ onUnload(() => {
 onShareAppMessage(() => {
   const r = room.value;
   return {
-    title: r ? `♠ 邀你来【${r.name}】一起记分（${r.seats.length}/${r.maxSeats}人）` : '♠ 多人打牌记分 · 好友实时联机',
+    title: r ? `🐼 邀你来【${r.name}】一起记分（${r.seats.length}/${r.maxSeats}人）` : '🐼 熊猫牌桌记分 · 好友实时联机',
     path: `/pages/room/index?code=${encodeURIComponent(roomCode.value)}`
   };
 });
@@ -946,7 +946,7 @@ onShareAppMessage(() => {
 onShareTimeline(() => {
   const r = room.value;
   return {
-    title: r ? `♠ ${r.name} 实时记分牌桌` : '♠ 多人打牌记分',
+    title: r ? `🐼 ${r.name} 实时记分牌桌` : '🐼 熊猫牌桌记分',
     query: `code=${encodeURIComponent(roomCode.value)}`
   };
 });
