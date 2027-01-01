@@ -513,6 +513,7 @@ export function playSfx(name = 'tap') {
   if (!src) return;
   try {
     const ctx = uni.createInnerAudioContext();
+    try { ctx.obeyMuteSwitch = false; } catch (_) {}
     ctx.src = src;
     ctx.volume = 0.72;
     ctx.onEnded(() => {
@@ -526,10 +527,15 @@ export function playSfx(name = 'tap') {
 }
 
 let activeVoiceCtx = null;
+let pendingSpeakTimer = null;
 
 export function stopSpeech() {
   isSpeaking.value = false;
   previewingPackId.value = '';
+  if (pendingSpeakTimer) {
+    clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
   if (activeVoiceCtx) {
     try {
       activeVoiceCtx.stop();
@@ -552,6 +558,7 @@ export function speakText(text, spdOverride = null, packOverride = null, forcePl
   stopSpeech();
   try {
     const ctx = uni.createInnerAudioContext();
+    try { ctx.obeyMuteSwitch = false; } catch (_) {}
     activeVoiceCtx = ctx;
     isSpeaking.value = true;
     previewingPackId.value = previewTag || '';
@@ -580,6 +587,16 @@ export function speakText(text, spdOverride = null, packOverride = null, forcePl
     isSpeaking.value = false;
     previewingPackId.value = '';
   }
+}
+
+function speakTextDelayed(text, delayMs = 140) {
+  if (!text) return;
+  if (!soundEnabled.value || !ttsEnabled.value) return;
+  if (pendingSpeakTimer) clearTimeout(pendingSpeakTimer);
+  pendingSpeakTimer = setTimeout(() => {
+    pendingSpeakTimer = null;
+    speakText(text);
+  }, delayMs);
 }
 
 export function announceTransfer(fromName, toName, amount, tag = '', meta = null) {
@@ -1057,39 +1074,39 @@ export function announceTaunt(actorName, text, voiceKey = '', sfxKey = '') {
   // Independent wild random surprise line speaks its own funny text directly!
   if (voiceKey === 'wild') {
     playSfx(sfxKey || 'fanfare');
-    if (text) speakText(text);
-    return;
+    if (text) speakTextDelayed(text, 130);
+    return text || '';
   }
   const resolvedSfx = sfxKey || TAUNT_SFX_MAP[voiceKey] || 'bell';
   playSfx(resolvedSfx);
   const pack = voicePackId.value || 'jianghu';
   if (voiceKey && TAUNT_POOLS[voiceKey]) {
     const line = pickNoRepeat(`taunt_${voiceKey}`, TAUNT_POOLS[voiceKey][pack] || TAUNT_POOLS[voiceKey].jianghu);
-    speakText(line);
-    return;
+    speakTextDelayed(line, 130);
+    return line;
   }
-  speakText(`${actorName}说：${text}`);
+  const fallback = text ? `${actorName}说：${text}` : '';
+  if (fallback) speakTextDelayed(fallback, 130);
+  return text || fallback;
 }
 
 export function announcePoke(actorName, targetName, propType = 'hurry', combo = 1) {
   const sfxByProp = { hurry: 'bell', tomato: 'splat', egg: 'splat', bomb: 'bomb', flower: 'flower', cheers: 'cheers' };
   playSfx(sfxByProp[propType] || 'splat');
-  if (!soundEnabled.value || !ttsEnabled.value) return;
   const a = actorName || '牌友';
   const t = targetName || '对手';
   const c = Number(combo) || 1;
   if (c >= 3 && (c === 3 || c === 5 || c === 10 || c % 5 === 0)) {
-    speakText(
-      pickNoRepeat('poke_combo', [
-        `${a}疯狂${c}连击${t}！太狠啦！`,
-        `住手啊！${a}对${t}打出了${c}连暴击！`,
-        `火力全开！${a}连续${c}发轰炸${t}，根本停不下来！`,
-        `${t}已经招架不住了，${a}达成${c}连击成就！`
-      ])
-    );
-    return;
+    const line = pickNoRepeat('poke_combo', [
+      `${a}疯狂${c}连击${t}！太狠啦！`,
+      `住手啊！${a}对${t}打出了${c}连暴击！`,
+      `火力全开！${a}连续${c}发轰炸${t}，根本停不下来！`,
+      `${t}已经招架不住了，${a}达成${c}连击成就！`
+    ]);
+    speakTextDelayed(line, 120);
+    return line;
   }
-  if (c > 1 && c < 3) return; // keep rapid double-tap snappy without cutting off voice
+  if (c > 1 && c < 3) return `${a}对${t}连续出手 ×${c}`;
 
   const lineMap = {
     hurry: {
@@ -1135,7 +1152,9 @@ export function announcePoke(actorName, targetName, propType = 'hurry', combo = 
       classic: [`${a}与${t}碰杯`]
     }
   };
-  speakText(pickPack(`poke_${propType}`, lineMap[propType] || lineMap.hurry));
+  const chosen = pickPack(`poke_${propType}`, lineMap[propType] || lineMap.hurry);
+  speakTextDelayed(chosen, 130);
+  return chosen;
 }
 
 export function announceTakeover(actorName, takeoverType = 'king_bomb', fallbackTitle = '超级霸屏') {
@@ -1148,7 +1167,6 @@ export function announceTakeover(actorName, takeoverType = 'king_bomb', fallback
     grand_fireworks: 'fanfare'
   };
   playSfx(sfxMap[takeoverType] || 'fanfare');
-  if (!soundEnabled.value || !ttsEnabled.value) return;
   const a = actorName || '牌友';
   const map = {
     king_bomb: {
@@ -1195,5 +1213,6 @@ export function announceTakeover(actorName, takeoverType = 'king_bomb', fallback
     }
   };
   const chosen = map[takeoverType] ? pickPack(`takeover_${takeoverType}`, map[takeoverType]) : `${a}发动${fallbackTitle}，全场高能！`;
-  speakText(chosen);
+  speakTextDelayed(chosen, 150);
+  return chosen;
 }

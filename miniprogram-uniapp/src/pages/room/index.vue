@@ -95,6 +95,23 @@
       </view>
     </view>
 
+    <!-- MULTI-TRACK FLYING VOICE DANMAKU OVERLAY -->
+    <view v-if="flyingDanmaku.length > 0" class="fly-danmaku-stage">
+      <view
+        v-for="dm in flyingDanmaku"
+        :key="dm.uid"
+        class="fly-dm-item"
+        :class="'tone-' + dm.tone"
+        :style="{ top: (dm.track * 78) + 'rpx' }"
+      >
+        <image v-if="dm.avatar" class="fly-dm-av" :src="resolveAvatarSrc(dm.avatar)" mode="aspectFill" />
+        <text class="fly-dm-wave">🔊</text>
+        <text class="fly-dm-em">{{ dm.emoji }}</text>
+        <text class="fly-dm-name">{{ dm.actorName }}：</text>
+        <text class="fly-dm-txt">{{ dm.text }}</text>
+      </view>
+    </view>
+
     <!-- FLOATING DANMAKU TOAST -->
     <view v-if="danmakuToast" class="danmaku-pill">
       <text>{{ danmakuToast }}</text>
@@ -1193,6 +1210,7 @@ const showAdFreeModal = ref(false);
 const showQrModal = ref(false);
 const takeoverBanner = ref(null);
 const danmakuToast = ref('');
+const flyingDanmaku = ref([]);
 const countdownLeft = ref(0);
 const takeReqNow = ref(Date.now());
 const dismissedTakeReqIds = ref([]);
@@ -1203,7 +1221,9 @@ let countdownTimer = null;
 let takeoverTimer = null;
 let danmakuTimer = null;
 let takeReqTickTimer = null;
+let dmTrackCursor = 0;
 const handledTxIds = new Set();
+const handledEventIds = new Set();
 const notifiedTakeReqIds = new Set();
 
 const myId = computed(() => authState.playerId);
@@ -1524,6 +1544,7 @@ onLoad(async (query) => {
     if (joinRes?.room) {
       room.value = joinRes.room;
       for (const t of joinRes.room.transfers || []) handledTxIds.add(t.id);
+      for (const ev of joinRes.room.recentEvents || []) handledEventIds.add(ev.id);
     }
     syncPendingCount();
     startRoomSocket();
@@ -1537,6 +1558,9 @@ onShow(() => {
   if (roomCode.value) {
     syncPendingCount();
     flushPendingOutboxSilent();
+    if (socket && !socket.connected) {
+      socket.connect();
+    }
   }
 });
 
@@ -1724,13 +1748,95 @@ function applyIncomingTransfer(tx, nextRoom) {
   }
 }
 
+function pushFlyingDanmaku({ actorName = '牌友', avatar = '', emoji = '💬', text = '', tone = 'taunt' }) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return;
+  const uid = 'dm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const track = dmTrackCursor % 3;
+  dmTrackCursor += 1;
+  const item = { uid, actorName, avatar, emoji, text: cleanText, tone, track };
+  flyingDanmaku.value = [...flyingDanmaku.value.slice(-8), item];
+  setTimeout(() => {
+    flyingDanmaku.value = flyingDanmaku.value.filter((x) => x.uid !== uid);
+  }, 5400);
+}
+
+function applyInteractEvent(ev) {
+  if (!ev) return;
+  if (ev.id) {
+    if (handledEventIds.has(ev.id)) return;
+    handledEventIds.add(ev.id);
+    if (handledEventIds.size > 200) {
+      const first = handledEventIds.values().next().value;
+      handledEventIds.delete(first);
+    }
+  }
+
+  const actorSeat = (room.value?.seats || []).find((s) => s.id === ev.actorId);
+  const avatar = ev.actorAvatar || actorSeat?.avatar || '';
+  const actorName = ev.actorName || actorSeat?.name || '牌友';
+
+  if (ev.kind === 'takeover') {
+    const fx = TAKEOVER_EFFECTS.find((x) => x.id === ev.takeoverType);
+    const sym = fx?.rainSym || (ev.takeoverType === 'spring_bloom' ? '🌸' : ev.takeoverType === 'lightning_hurry' ? '⚡' : '💰');
+    const spoken = announceTakeover(actorName, ev.takeoverType || 'king_bomb', ev.text || fx?.name || '超级霸屏');
+    showTakeover(ev.emoji || fx?.emoji || '🎉', ev.text || `${actorName} 释放全屏霸屏！`, spoken || `由 ${actorName} 发起`, sym);
+    pushFlyingDanmaku({
+      actorName,
+      avatar,
+      emoji: ev.emoji || fx?.emoji || '🎉',
+      text: spoken || ev.text || '释放全屏霸屏！',
+      tone: 'takeover'
+    });
+    return;
+  }
+
+  if (ev.kind === 'poke' && ev.targetName) {
+    const spoken = announcePoke(actorName, ev.targetName, ev.propType || 'hurry', ev.combo || 1);
+    const displayLine = spoken || `对 ${ev.targetName} ${ev.text || '扔了道具'}${ev.combo > 1 ? ` ×${ev.combo}` : ''}`;
+    showDanmaku(`${ev.emoji || '🍅'} ${displayLine}`);
+    pushFlyingDanmaku({
+      actorName,
+      avatar,
+      emoji: ev.emoji || '🍅',
+      text: displayLine,
+      tone: 'poke'
+    });
+    return;
+  }
+
+  const spoken = announceTaunt(actorName, ev.text || '', ev.voiceKey || '', ev.sfx || '');
+  const displayLine = spoken || ev.text || '';
+  showDanmaku(`${ev.emoji || '🔊'} ${actorName}：${displayLine}`);
+  pushFlyingDanmaku({
+    actorName,
+    avatar,
+    emoji: ev.emoji || '💬',
+    text: displayLine,
+    tone: ev.voiceKey === 'wild' ? 'wild' : 'taunt'
+  });
+}
+
+function syncRecentEvents(nextRoom) {
+  const list = nextRoom?.recentEvents;
+  if (!Array.isArray(list) || !list.length) return;
+  for (const ev of list) {
+    if (ev && ev.id && !handledEventIds.has(ev.id)) {
+      applyInteractEvent(ev);
+    }
+  }
+}
+
 function handleWsMessage(msg) {
   if (!msg || !msg.type) return;
   if (msg.type === 'transfer_added' && msg.transfer) {
     applyIncomingTransfer(msg.transfer, msg.room);
     return;
   }
-  if (msg.room) room.value = msg.room;
+  if (msg.room) {
+    room.value = msg.room;
+    syncRecentEvents(msg.room);
+  }
   if (msg.type === 'presence' && room.value && Array.isArray(msg.onlineIds)) {
     room.value = { ...room.value, onlineIds: msg.onlineIds };
   }
@@ -1739,19 +1845,7 @@ function handleWsMessage(msg) {
     announceUndo(msg.actorName || '牌友');
   }
   if (msg.type === 'table_interact' && msg.event) {
-    const ev = msg.event;
-    if (ev.kind === 'takeover') {
-      const fx = TAKEOVER_EFFECTS.find((x) => x.id === ev.takeoverType);
-      const sym = fx?.rainSym || (ev.takeoverType === 'spring_bloom' ? '🌸' : ev.takeoverType === 'lightning_hurry' ? '⚡' : '💰');
-      showTakeover(ev.emoji || fx?.emoji || '🎉', ev.text || `${ev.actorName} 释放全屏霸屏！`, `由 ${ev.actorName} 发起`, sym);
-      announceTakeover(ev.actorName || '牌友', ev.takeoverType || 'king_bomb', ev.text || fx?.name || '超级霸屏');
-    } else if (ev.kind === 'poke' && ev.targetName) {
-      showDanmaku(`${ev.emoji || '🍅'} ${ev.actorName} 对 ${ev.targetName} ${ev.text || '扔了道具'}${ev.combo > 1 ? ` ×${ev.combo}` : ''}`);
-      announcePoke(ev.actorName, ev.targetName, ev.propType || 'hurry', ev.combo || 1);
-    } else {
-      showDanmaku(`${ev.emoji || '💬'} ${ev.actorName}：${ev.text || ''}`);
-      announceTaunt(ev.actorName, ev.text || '', ev.voiceKey || '', ev.sfx || '');
-    }
+    applyInteractEvent(msg.event);
   }
   if (msg.type === 'take_request_created' && msg.request) {
     const r = msg.request;
@@ -2465,7 +2559,7 @@ async function sendRandomTaunt() {
   const wild = pickRandomWildLine();
   if (!wild) return;
   try {
-    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
       kind: 'taunt',
       emoji: wild.emoji || '🎲',
@@ -2473,6 +2567,10 @@ async function sendRandomTaunt() {
       voiceKey: 'wild',
       sfx: wild.sfx || 'fanfare'
     });
+    if (res?.event) applyInteractEvent(res.event);
+    if (!soundEnabled.value || !ttsEnabled.value) {
+      uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
+    }
   } catch (err) {
     uni.showToast({ title: err.message || '发送失败', icon: 'none' });
   }
@@ -2486,7 +2584,7 @@ async function sendTaunt(t) {
     activeTauntKey.value = '';
   }, 700);
   try {
-    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
       kind: 'taunt',
       emoji: t.emoji,
@@ -2494,6 +2592,10 @@ async function sendTaunt(t) {
       voiceKey: t.key,
       sfx: t.sfx || ''
     });
+    if (res?.event) applyInteractEvent(res.event);
+    if (!soundEnabled.value || !ttsEnabled.value) {
+      uni.showToast({ title: '已发弹幕（点顶部🔊可开启语音）', icon: 'none' });
+    }
   } catch (err) {
     uni.showToast({ title: err.message || '发送失败', icon: 'none' });
   }
@@ -2502,7 +2604,7 @@ async function sendTaunt(t) {
 async function sendPoke(target, pr) {
   profileSeat.value = null;
   try {
-    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
       kind: 'poke',
       propType: pr.id,
@@ -2510,6 +2612,7 @@ async function sendPoke(target, pr) {
       emoji: pr.emoji,
       text: pr.label
     });
+    if (res?.event) applyInteractEvent(res.event);
   } catch (err) {
     uni.showToast({ title: err.message || '互动失败', icon: 'none' });
   }
@@ -2522,13 +2625,14 @@ async function sendTakeover(ef) {
   }
   showFunModal.value = false;
   try {
-    await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
+    const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
       kind: 'takeover',
       takeoverType: ef.id,
       emoji: ef.emoji,
       text: `${ef.name}！`
     });
+    if (res?.event) applyInteractEvent(res.event);
   } catch (err) {
     uni.showToast({ title: err.message || '释放失败', icon: 'none' });
   }
@@ -4001,5 +4105,92 @@ function openPoster() {
   font-size: 21rpx;
   font-weight: 700;
   color: var(--ink-muted);
+}
+
+/* MULTI-TRACK FLYING VOICE DANMAKU MARQUEE */
+@keyframes flyAcross {
+  0% {
+    transform: translate3d(100vw, 0, 0);
+    opacity: 0.96;
+  }
+  92% {
+    opacity: 0.98;
+  }
+  100% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0.25;
+  }
+}
+
+.fly-danmaku-stage {
+  position: fixed;
+  top: 290rpx;
+  left: 0;
+  right: 0;
+  height: 248rpx;
+  z-index: 120;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fly-dm-item {
+  position: absolute;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 22rpx 10rpx 12rpx;
+  border-radius: 999rpx;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2rpx solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10rpx 26rpx -8rpx rgba(15, 23, 42, 0.45);
+  white-space: nowrap;
+  will-change: transform;
+  animation: flyAcross 5.2s linear forwards;
+}
+
+.fly-dm-item.tone-wild {
+  background: linear-gradient(90deg, rgba(88, 28, 135, 0.94), rgba(194, 65, 12, 0.92));
+  border-color: rgba(251, 191, 36, 0.72);
+}
+
+.fly-dm-item.tone-poke {
+  background: linear-gradient(90deg, rgba(190, 18, 60, 0.92), rgba(234, 88, 12, 0.9));
+  border-color: rgba(254, 205, 211, 0.6);
+}
+
+.fly-dm-item.tone-takeover {
+  background: linear-gradient(90deg, rgba(180, 83, 9, 0.95), rgba(217, 119, 6, 0.94));
+  border-color: rgba(253, 224, 71, 0.85);
+}
+
+.fly-dm-av {
+  width: 42rpx;
+  height: 42rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(255, 255, 255, 0.75);
+  flex-shrink: 0;
+}
+
+.fly-dm-wave {
+  font-size: 22rpx;
+  line-height: 1;
+}
+
+.fly-dm-em {
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.fly-dm-name {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.fly-dm-txt {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #ffffff;
 }
 </style>

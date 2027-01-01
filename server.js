@@ -366,6 +366,28 @@ function removeTakeRequest(roomCode, reqId) {
   return removed;
 }
 
+const RECENT_EVENT_TTL_MS = 18 * 1000;
+const roomRecentEvents = new Map(); // roomCode -> Array<Event>
+
+function recordRecentEvent(roomCode, ev) {
+  const now = Date.now();
+  const prev = (roomRecentEvents.get(roomCode) || []).filter((e) => e && now - (e.ts || 0) <= RECENT_EVENT_TTL_MS);
+  prev.push(ev);
+  roomRecentEvents.set(roomCode, prev.slice(-12));
+}
+
+function getRecentEvents(roomCode) {
+  const list = roomRecentEvents.get(roomCode);
+  if (!list || list.length === 0) return [];
+  const now = Date.now();
+  const fresh = list.filter((e) => e && now - (e.ts || 0) <= RECENT_EVENT_TTL_MS);
+  if (fresh.length !== list.length) {
+    if (fresh.length) roomRecentEvents.set(roomCode, fresh);
+    else roomRecentEvents.delete(roomCode);
+  }
+  return fresh;
+}
+
 function buildPublicRoomSnapshot(room) {
   const epoch = room.epoch || 1;
   const scores = computeRoomScores(room);
@@ -428,6 +450,7 @@ function buildPublicRoomSnapshot(room) {
     redPositive: room.redPositive !== false,
     requireTakeApproval: room.requireTakeApproval !== false,
     takeRequests: getActiveTakeRequests(room.roomCode),
+    recentEvents: getRecentEvents(room.roomCode),
     adFreeUntil: adFreeActive ? adFreeUntil : 0,
     adFreeActive,
     adFreeSponsorId: adFreeActive ? room.adFreeSponsorId || null : null,
@@ -2409,6 +2432,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
     ts: now
   };
 
+  recordRecentEvent(room.roomCode, event);
   broadcastToRoom(room.roomCode, { type: 'table_interact', event });
   res.json({ ok: true, event });
 });
