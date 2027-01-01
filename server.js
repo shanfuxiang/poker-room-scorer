@@ -608,6 +608,15 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
 
   if (!items.length) return res.status(400).json({ error: '给分明细无效' });
 
+  const clientTxId = cleanStr(req.body?.clientTxId, 64);
+  if (clientTxId) {
+    const existing = room.transfers.find((t) => t.clientTxId === clientTxId);
+    if (existing) {
+      const snapshot = buildPublicRoomSnapshot(room);
+      return res.status(200).json({ transfer: existing, room: snapshot, deduplicated: true });
+    }
+  }
+
   // Prevent over-sweeping the pot
   const potOut = round2(items.filter((it) => it.fromId === POT_ID).reduce((s, x) => s + x.amount, 0));
   if (potOut > 0) {
@@ -625,6 +634,7 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
 
   const transfer = {
     id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    clientTxId: clientTxId || undefined,
     createdBy,
     epoch: room.epoch || 1,
     items,

@@ -325,10 +325,20 @@ async function apiJson(url, options = {}) {
       ...fetchOpts
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(data.error || `请求失败 (${res.status})`);
+      err.status = res.status;
+      err.isNetwork = res.status >= 500 || res.status === 408 || res.status === 429;
+      throw err;
+    }
     return data;
   } catch (err) {
-    if (err?.name === 'AbortError') throw new Error('网络请求超时，请检查信号后重试');
+    if (err?.name === 'AbortError') {
+      const te = new Error('网络请求超时，请检查信号后重试');
+      te.isNetwork = true;
+      throw te;
+    }
+    if (err && err.status === undefined) err.isNetwork = true;
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
@@ -472,6 +482,78 @@ function disconnectWs() {
 
 let wsReconnectAttempts = 0;
 
+const handledTransferIds = new Set();
+
+function applyIncomingTransfer(roomSnap, tx) {
+  if (!roomSnap) return;
+  const txId = tx?.id;
+  if (txId && handledTransferIds.has(txId)) {
+    if (!activeRoom || (roomSnap.updatedAt || 0) >= (activeRoom.updatedAt || 0)) {
+      activeRoom = roomSnap;
+      rememberRoom(activeRoom);
+    }
+    return;
+  }
+  if (txId) {
+    if (handledTransferIds.size > 200) handledTransferIds.clear();
+    handledTransferIds.add(txId);
+  }
+
+  const prevLeader = getLeaderId(activeRoom);
+  activeRoom = roomSnap;
+  rememberRoom(activeRoom);
+  const flashes = {};
+  if (tx && tx.items) {
+    for (const it of tx.items) {
+      flashes[it.fromId] = round2((flashes[it.fromId] || 0) - Number(it.amount || 0));
+      flashes[it.toId] = round2((flashes[it.toId] || 0) + Number(it.amount || 0));
+    }
+    flashDeltas = flashes;
+    const nextMetrics = computeMetrics(activeRoom);
+    const easterEgg = detectVoiceEasterEgg(prevLeader, activeRoom.seats || [], nextMetrics, flashes);
+    announceTransferFx(tx, { getSeatName, potId: POT_ID, easterEgg });
+
+    let topWinId = null;
+    let topWinAmt = 0;
+    for (const [sid, d] of Object.entries(flashes)) {
+      if (sid !== POT_ID && d > topWinAmt) { topWinAmt = d; topWinId = sid; }
+    }
+    const topWinnerName = topWinId ? getSeatName(topWinId) : '';
+    const isPotSweep = tx.items.length === 1 && tx.items[0].fromId === POT_ID;
+
+    if (tx.tag === '炸弹' || tx.tag === '2v2炸弹') {
+      launchFullScreenTakeover('king_bomb', {
+        title: '🚀 炸弹轰炸 · 全场起立！',
+        subtitle: topWinnerName ? `${topWinnerName} 一发炸弹豪揽 +${topWinAmt} 分！` : '超级炸弹引爆牌桌！'
+      });
+    } else if (tx.tag === '春天' || tx.tag === '2v2双下') {
+      launchFullScreenTakeover('spring_bloom', {
+        title: tx.tag === '2v2双下' ? '🏆 2v2 完美双下 · 配合无敌！' : '🌸 春天清场 · 零封全桌！',
+        subtitle: topWinnerName ? `${topWinnerName} 强势拿下 +${topWinAmt} 分！` : '完美清场零封！'
+      });
+    } else if (easterEgg) {
+      shootDanmaku('✨', easterEgg.toast, { highlight: true });
+      launchFullScreenTakeover('gold_rain', {
+        title: easterEgg.toast,
+        subtitle: (easterEgg.winnerName || topWinnerName) ? `${easterEgg.winnerName || topWinnerName} 势不可挡，财神附体！` : '连胜战神降临！'
+      });
+    } else if (topWinAmt >= 20 || (isPotSweep && topWinAmt >= 8)) {
+      launchFullScreenTakeover('gold_rain', {
+        title: isPotSweep ? `👑 ${topWinnerName} 端走全部锅底！` : `💰 ${topWinnerName} 单局狂揽 +${topWinAmt} 分！`,
+        subtitle: '满屏金币雨降临，牌桌收割机！'
+      });
+    } else if (tx.tag && HYPE_TAGS.has(tx.tag)) {
+      fireConfetti(true);
+    }
+    setTimeout(() => { flashDeltas = {}; }, 1750);
+  }
+  chartInspectStep = null;
+  renderApp();
+  if (tx && tx.items && activeRoomTab === 0) {
+    requestAnimationFrame(() => launchScoreChips(tx.items, { potId: POT_ID }));
+  }
+}
+
 function connectWs(roomCode) {
   disconnectWs();
   if (!roomCode) return;
@@ -485,6 +567,7 @@ function connectWs(roomCode) {
     wsConnected = true;
     wsReconnectAttempts = 0;
     requestWakeLock();
+    flushPendingTransfers();
     renderApp();
     pingTimer = setInterval(() => {
       if (socket.readyState === 1) {
@@ -501,61 +584,7 @@ function connectWs(roomCode) {
         rememberRoom(activeRoom);
         renderApp();
       } else if (msg.type === 'transfer_added' && msg.room) {
-        const prevLeader = getLeaderId(activeRoom);
-        activeRoom = msg.room;
-        rememberRoom(activeRoom);
-        const tx = msg.transfer;
-        const flashes = {};
-        if (tx && tx.items) {
-          for (const it of tx.items) {
-            flashes[it.fromId] = round2((flashes[it.fromId] || 0) - Number(it.amount || 0));
-            flashes[it.toId] = round2((flashes[it.toId] || 0) + Number(it.amount || 0));
-          }
-          flashDeltas = flashes;
-          const nextMetrics = computeMetrics(activeRoom);
-          const easterEgg = detectVoiceEasterEgg(prevLeader, activeRoom.seats || [], nextMetrics, flashes);
-          announceTransferFx(tx, { getSeatName, potId: POT_ID, easterEgg });
-
-          // Find top winner of this transfer for dramatic takeover banners
-          let topWinId = null;
-          let topWinAmt = 0;
-          for (const [sid, d] of Object.entries(flashes)) {
-            if (sid !== POT_ID && d > topWinAmt) { topWinAmt = d; topWinId = sid; }
-          }
-          const topWinnerName = topWinId ? getSeatName(topWinId) : '';
-          const isPotSweep = tx.items.length === 1 && tx.items[0].fromId === POT_ID;
-
-          if (tx.tag === '炸弹' || tx.tag === '2v2炸弹') {
-            launchFullScreenTakeover('king_bomb', {
-              title: '🚀 炸弹轰炸 · 全场起立！',
-              subtitle: topWinnerName ? `${topWinnerName} 一发炸弹豪揽 +${topWinAmt} 分！` : '超级炸弹引爆牌桌！'
-            });
-          } else if (tx.tag === '春天' || tx.tag === '2v2双下') {
-            launchFullScreenTakeover('spring_bloom', {
-              title: tx.tag === '2v2双下' ? '🏆 2v2 完美双下 · 配合无敌！' : '🌸 春天清场 · 零封全桌！',
-              subtitle: topWinnerName ? `${topWinnerName} 强势拿下 +${topWinAmt} 分！` : '完美清场零封！'
-            });
-          } else if (easterEgg) {
-            shootDanmaku('✨', easterEgg.toast, { highlight: true });
-            launchFullScreenTakeover('gold_rain', {
-              title: easterEgg.toast,
-              subtitle: (easterEgg.winnerName || topWinnerName) ? `${easterEgg.winnerName || topWinnerName} 势不可挡，财神附体！` : '连胜战神降临！'
-            });
-          } else if (topWinAmt >= 20 || (isPotSweep && topWinAmt >= 8)) {
-            launchFullScreenTakeover('gold_rain', {
-              title: isPotSweep ? `👑 ${topWinnerName} 端走全部锅底！` : `💰 ${topWinnerName} 单局狂揽 +${topWinAmt} 分！`,
-              subtitle: '满屏金币雨降临，牌桌收割机！'
-            });
-          } else if (tx.tag && HYPE_TAGS.has(tx.tag)) {
-            fireConfetti(true);
-          }
-          setTimeout(() => { flashDeltas = {}; }, 1750);
-        }
-        chartInspectStep = null;
-        renderApp();
-        if (tx && tx.items && activeRoomTab === 0) {
-          requestAnimationFrame(() => launchScoreChips(tx.items, { potId: POT_ID }));
-        }
+        applyIncomingTransfer(msg.room, msg.transfer);
       } else if (msg.type === 'transfer_undone' && msg.room) {
         activeRoom = msg.room;
         rememberRoom(activeRoom);
@@ -934,6 +963,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && viewState === 'room' && activeRoomCode) {
     requestWakeLock();
     resyncActiveRoom(false);
+    flushPendingTransfers();
   }
 });
 
@@ -941,15 +971,25 @@ window.addEventListener('online', () => {
   wsReconnectAttempts = 0;
   if (viewState === 'room' && activeRoomCode) {
     resyncActiveRoom(true);
-    showToast('网络已恢复，已同步最新分数');
+    flushPendingTransfers(true);
+    showToast('网络已恢复，正在同步最新分数');
   }
 });
 
 window.addEventListener('offline', () => {
   if (viewState === 'room' && activeRoomCode) {
-    showToast('网络已断开，恢复后自动重连同步');
+    showToast('网络已断开，记分将自动暂存并在恢复后补发');
   }
 });
+
+// Weak-network fallback: when WS is down or pending queue is non-empty, quietly poll/flush every 5.5s
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  if (pendingTransfers.length > 0) flushPendingTransfers();
+  if (viewState === 'room' && activeRoomCode && !wsConnected) {
+    resyncActiveRoom(false);
+  }
+}, 5500);
 
 // ============================================================
 // ROOM ACTIONS
@@ -1105,28 +1145,129 @@ function computeHeadToHead(seatA, seatB) {
   return { net: round2(net), hands };
 }
 
+const PENDING_TX_KEY = 'poker_cn_pending_tx_v1';
+let pendingTransfers = loadPendingTransfers();
+let flushingPending = false;
+
+function loadPendingTransfers() {
+  try {
+    const raw = JSON.parse(safeGet(PENDING_TX_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    return raw.filter((x) => x && x.clientTxId && x.roomCode && Array.isArray(x.items) && x.items.length && (x.createdAt || 0) >= cutoff).slice(0, 20);
+  } catch (_) {
+    return [];
+  }
+}
+
+function savePendingTransfers() {
+  safeSet(PENDING_TX_KEY, JSON.stringify(pendingTransfers.slice(0, 20)));
+}
+
+function getRoomPendingTransfers(roomCode = activeRoom?.roomCode) {
+  if (!roomCode) return [];
+  return pendingTransfers.filter((p) => p.roomCode === roomCode);
+}
+
+function buildTransferSummary(items) {
+  if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
+    return `${getSeatName(items[0].fromId)} → ${getSeatName(items[0].toId)} ${items[0].amount}分`;
+  }
+  if (items.length > 1) {
+    const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
+    return `已记 ${items.length} 笔（共 ${tot} 分）`;
+  }
+  return '已记分';
+}
+
+async function postTransferWithRetry(roomCode, payload, { maxAttempts = 3, showRetryToast = false } = {}) {
+  const delays = [600, 1400, 2400];
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (attempt > 1) {
+      if (showRetryToast) showToast(`信号较弱，正在第 ${attempt}/${maxAttempts} 次重试…`, { duration: 1800 });
+      await new Promise((r) => setTimeout(r, delays[attempt - 2] || 1400));
+    }
+    try {
+      return await apiJson(`/api/rooms/${encodeURIComponent(roomCode)}/transfers`, {
+        method: 'POST',
+        timeoutMs: attempt === 1 ? 6500 : 8000,
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      lastErr = err;
+      if (!err?.isNetwork) throw err; // Business 4xx error — do not retry
+    }
+  }
+  throw lastErr;
+}
+
+async function flushPendingTransfers(manual = false) {
+  if (flushingPending || !pendingTransfers.length) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (manual) showToast('当前仍无网络，恢复后会自动补发');
+    return;
+  }
+  flushingPending = true;
+  let sentCount = 0;
+  try {
+    while (pendingTransfers.length > 0) {
+      const job = pendingTransfers[0];
+      try {
+        const res = await postTransferWithRetry(
+          job.roomCode,
+          { clientTxId: job.clientTxId, createdBy: job.createdBy, items: job.items, tag: job.tag },
+          { maxAttempts: 2, showRetryToast: false }
+        );
+        pendingTransfers.shift();
+        savePendingTransfers();
+        sentCount++;
+        if (res?.room && activeRoom?.roomCode === job.roomCode) {
+          applyIncomingTransfer(res.room, res.transfer);
+        }
+      } catch (err) {
+        if (!err?.isNetwork) {
+          // Non-retryable 4xx (e.g. room reset/pot empty) — drop stale item and notify
+          pendingTransfers.shift();
+          savePendingTransfers();
+          showToast(`待补发记录已取消：${err.message || '状态已变更'}`);
+          continue;
+        }
+        break; // Still weak/offline; keep remaining queue intact for next retry
+      }
+    }
+    if (sentCount > 0) {
+      showToast(`弱网补发成功！已同步 ${sentCount} 笔给分`);
+      renderApp();
+    } else if (manual && pendingTransfers.length > 0) {
+      showToast('当前信号仍不稳定，稍后会自动继续补发');
+    }
+  } finally {
+    flushingPending = false;
+  }
+}
+
 async function submitTransfer(items, tag) {
   if (!activeRoom) return false;
   const now = Date.now();
   if (now - lastTransferSubmitAt < 450) return false;
   lastTransferSubmitAt = now;
+  const roomCode = activeRoom.roomCode;
+  const clientTxId = 'ctx_' + now + '_' + Math.random().toString(36).slice(2, 8);
+  const summary = buildTransferSummary(items);
+  const payload = { clientTxId, createdBy: profile.id, items, tag };
+
   try {
-    const res = await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers`, {
-      method: 'POST',
-      body: JSON.stringify({ createdBy: profile.id, items, tag })
-    });
+    const res = await postTransferWithRetry(roomCode, payload, { maxAttempts: 3, showRetryToast: true });
     requestWakeLock();
     if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
       safeSet(LAST_AMT_KEY, String(items[0].amount));
     }
-    const txId = res?.transfer?.id;
-    let summary = '已记分';
-    if (items.length === 1 && items[0].fromId !== POT_ID && items[0].toId !== POT_ID) {
-      summary = `${getSeatName(items[0].fromId)} → ${getSeatName(items[0].toId)} ${items[0].amount}分`;
-    } else if (items.length > 1) {
-      const tot = round2(items.reduce((s, x) => s + Number(x.amount || 0), 0));
-      summary = `已记 ${items.length} 笔（共 ${tot} 分）`;
+    // Immediately apply room snapshot & effects from HTTP response so weak/dead WS never stalls the UI!
+    if (res?.room && activeRoom?.roomCode === roomCode) {
+      applyIncomingTransfer(res.room, res.transfer);
     }
+    const txId = res?.transfer?.id;
     if (txId) {
       if (canUndoTransfer(res.transfer)) {
         showToast(summary, {
@@ -1140,6 +1281,22 @@ async function submitTransfer(items, tag) {
     }
     return true;
   } catch (err) {
+    if (err?.isNetwork) {
+      // Truly offline or severe packet loss: park in persistent outbox queue instead of losing the score!
+      pendingTransfers.push({
+        clientTxId,
+        roomCode,
+        createdBy: profile.id,
+        items,
+        tag: tag || '',
+        summary,
+        createdAt: Date.now()
+      });
+      savePendingTransfers();
+      renderApp();
+      showToast('弱网已暂存待发队列，信号恢复将自动补发', { duration: 3400 });
+      return true;
+    }
     showToast(err.message || '记分失败');
     return false;
   }
@@ -1234,9 +1391,14 @@ function undoTransfer(txId, onDone) {
     confirmBtn.disabled = true;
     confirmBtn.textContent = '撤回中…';
     try {
-      await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers/${encodeURIComponent(txId)}?actorId=${encodeURIComponent(profile.id)}`, {
+      const res = await apiJson(`/api/rooms/${encodeURIComponent(activeRoom.roomCode)}/transfers/${encodeURIComponent(txId)}?actorId=${encodeURIComponent(profile.id)}`, {
         method: 'DELETE'
       });
+      if (res?.room && activeRoom?.roomCode === res.room.roomCode) {
+        activeRoom = res.room;
+        rememberRoom(activeRoom);
+        renderApp();
+      }
       closeSheet();
       showToast('已撤回该笔记录');
       if (typeof onDone === 'function') onDone();
@@ -2108,6 +2270,23 @@ function renderRoomView(root) {
         </div>
       ` : ''}
 
+      ${(() => {
+        const roomPending = getRoomPendingTransfers(activeRoom.roomCode);
+        if (!roomPending.length) return '';
+        return `
+          <div class="px-3.5 pb-1">
+            <div class="w-full py-1.5 px-3 rounded-xl text-xs font-bold border flex items-center justify-between gap-2"
+              style="background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 38%, transparent); color: var(--brand)">
+              <span class="truncate">⏳ 弱网待补发 ${roomPending.length} 笔（${escapeHtml(roomPending[0].summary || '记分')}）</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button id="btn-flush-pending" type="button" class="btn-press underline font-extrabold">立即重发</button>
+                <button id="btn-clear-pending" type="button" class="btn-press opacity-75 hover:opacity-100">取消</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
+
       <!-- SWIPEABLE 3-PAGE ROOM VIEWPORT -->
       <div id="room-swipe-viewport" class="swipe-viewport flex-1">
         <div id="room-swipe-track" class="swipe-track" style="transform: translate3d(-${activeRoomTab * 33.333333}%, 0, 0);">
@@ -2460,7 +2639,25 @@ function renderRoomView(root) {
       wsReconnectAttempts = 0;
       playSfx('tap');
       resyncActiveRoom(true);
+      flushPendingTransfers(true);
       showToast('正在重新连接并同步最新分数…');
+    });
+  }
+  const flushPendingBtn = document.getElementById('btn-flush-pending');
+  if (flushPendingBtn) {
+    flushPendingBtn.addEventListener('click', () => {
+      playSfx('tap');
+      flushPendingTransfers(true);
+    });
+  }
+  const clearPendingBtn = document.getElementById('btn-clear-pending');
+  if (clearPendingBtn) {
+    clearPendingBtn.addEventListener('click', () => {
+      pendingTransfers = pendingTransfers.filter((p) => p.roomCode !== activeRoom.roomCode);
+      savePendingTransfers();
+      playSfx('tap');
+      showToast('已清空本房待补发记录');
+      renderApp();
     });
   }
 
