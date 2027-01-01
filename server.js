@@ -1028,6 +1028,31 @@ async function synthesizeBaiduTts(text, spd) {
   return buf;
 }
 
+const TTS_LEVELING_FILTER =
+  'highpass=f=90,dynaudnorm=f=120:g=11:p=0.88:m=10.0:s=10,alimiter=limit=0.92:attack=5:release=50';
+
+async function normalizeTtsBuffer(rawBuf) {
+  if (!fs.existsSync(FFMPEG_BIN)) return rawBuf;
+  const id = crypto.randomBytes(6).toString('hex');
+  const tmpIn = path.join(os.tmpdir(), `poker_norm_${id}_in.mp3`);
+  const tmpOut = path.join(os.tmpdir(), `poker_norm_${id}_out.mp3`);
+  const cleanup = () => {
+    fs.promises.unlink(tmpIn).catch(() => {});
+    fs.promises.unlink(tmpOut).catch(() => {});
+  };
+  try {
+    await fs.promises.writeFile(tmpIn, rawBuf);
+    await applyFfmpegFilter(tmpIn, tmpOut, { ffmpegFilter: TTS_LEVELING_FILTER });
+    const leveled = await fs.promises.readFile(tmpOut);
+    cleanup();
+    return leveled && leveled.length >= 200 ? leveled : rawBuf;
+  } catch (err) {
+    console.warn('TTS loudness leveling fallback:', err.message);
+    cleanup();
+    return rawBuf;
+  }
+}
+
 async function synthesizeSiliconFlowTts(text, speed = 1.06) {
   if (!SILICONFLOW_API_KEY || !SILICONFLOW_VOICE_URI) {
     throw new Error('siliconflow_unconfigured');
@@ -1053,7 +1078,7 @@ async function synthesizeSiliconFlowTts(text, speed = 1.06) {
   }
   const buf = Buffer.from(await upstream.arrayBuffer());
   if (buf.length < 200) throw new Error('siliconflow_empty');
-  return buf;
+  return await normalizeTtsBuffer(buf);
 }
 
 async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
