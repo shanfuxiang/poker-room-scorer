@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
@@ -953,12 +953,25 @@ function setActiveApplePreset(id) {
 }
 
 const TTS_PREWARM_SAMPLES = [
-  // Pack preview samples (1st sample of each pack)
-  { pack: 'jianghu', voice: 'apple', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
-  { pack: 'roast', voice: 'apple', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
-  { pack: 'drama', voice: 'apple', text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
-  { pack: 'hype', voice: 'apple', text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
-  { pack: 'classic', voice: 'apple', text: '简洁报分模式已开启，清爽播报每一笔得分。' },
+  // All 18 pack preview samples
+  { pack: 'jianghu', voice: 'apple', isSample: true, text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
+  { pack: 'jianghu', voice: 'apple', isSample: true, text: '牌品如人品，今天谁也别跑，输了自觉买水！' },
+  { pack: 'jianghu', voice: 'apple', isSample: true, text: '手气来了挡都挡不住，各位老板准备接招吧！' },
+  { pack: 'jianghu', voice: 'apple', isSample: true, text: '嘿嘿，牌桌无父子，该炸就得往死里炸！' },
+  { pack: 'roast', voice: 'apple', isSample: true, text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
+  { pack: 'roast', voice: 'apple', isSample: true, text: '别装深沉了，你那点牌技全桌早就看穿啦！' },
+  { pack: 'roast', voice: 'apple', isSample: true, text: '输赢不重要，主要是看你破防我特别开心！' },
+  { pack: 'roast', voice: 'apple', isSample: true, text: '友情提示：今晚请喝奶茶的名额已经给你预留好了！' },
+  { pack: 'drama', voice: 'apple', isSample: true, text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
+  { pack: 'drama', voice: 'apple', isSample: true, text: '尊嘟假嘟？这把直接给我狠狠拿下，纯纯牌桌显眼包！' },
+  { pack: 'drama', voice: 'apple', isSample: true, text: '不是哥们，你真以为我不敢炸啊？给我起飞！' },
+  { pack: 'drama', voice: 'apple', isSample: true, text: '情绪稳定卡皮巴拉上线，淡定收割全桌积分！' },
+  { pack: 'hype', voice: 'apple', isSample: true, text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
+  { pack: 'hype', voice: 'apple', isSample: true, text: '冠军级操作！现场观众全部起立鼓掌！' },
+  { pack: 'hype', voice: 'apple', isSample: true, text: '惊天逆转就在一瞬之间，谁才是今晚的终极王者！' },
+  { pack: 'hype', voice: 'apple', isSample: true, text: '高能时刻开启！全员系好安全带，准备迎接暴击！' },
+  { pack: 'classic', voice: 'apple', isSample: true, text: '简洁报分模式已开启，清爽播报每一笔得分。' },
+  { pack: 'classic', voice: 'apple', isSample: true, text: '记分语音就绪，祝各位牌局愉快。' },
   // Quick taunt: hurry
   { pack: 'jianghu', voice: 'apple', text: '快点吧，我等到花儿都谢了！' },
   { pack: 'jianghu', voice: 'apple', text: '别憋大招了，赶紧出牌啦！' },
@@ -1043,8 +1056,8 @@ function applyFfmpegFilter(inFile, outFile, packCfg) {
       : ['-af', packCfg.ffmpegFilter];
     execFile(
       FFMPEG_BIN,
-      ['-y', '-i', inFile, ...filterArgs, '-c:a', 'libmp3lame', '-ar', '24000', '-b:a', '64k', outFile],
-      { timeout: 6000, maxBuffer: 256 * 1024 },
+      ['-y', '-i', inFile, ...filterArgs, '-c:a', 'libmp3lame', '-ar', '24000', '-b:a', '96k', outFile],
+      { timeout: 8000, maxBuffer: 256 * 1024 },
       (err) => {
         if (err) return reject(err);
         resolve();
@@ -1076,46 +1089,167 @@ async function synthesizeBaiduWithFilter(text, spd, ffmpegFilter) {
   }
 }
 
-function synthesizeEdgeTts(text, packCfg) {
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(EDGE_TTS_BIN)) {
-      return reject(new Error('edge_tts_missing'));
+// Persistent async Python edge-tts worker (eliminates ~0.8s Python cold-start on every Edge TTS synthesis)
+const EDGE_TTS_PY = path.join(path.dirname(EDGE_TTS_BIN), 'python');
+const EDGE_WORKER_CODE = `
+import sys, json, asyncio, edge_tts
+
+async def handle(job):
+    jid = job.get("id")
+    try:
+        kwargs = {"rate": job.get("rate") or "+0%"}
+        if job.get("pitch"):
+            kwargs["pitch"] = job["pitch"]
+        comm = edge_tts.Communicate(job["text"], job["voice"], **kwargs)
+        await comm.save(job["out"])
+        sys.stdout.write(json.dumps({"id": jid, "ok": True}) + "\\n")
+        sys.stdout.flush()
+    except Exception as e:
+        sys.stdout.write(json.dumps({"id": jid, "ok": False, "err": str(e)[:180]}) + "\\n")
+        sys.stdout.flush()
+
+async def main():
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+    while True:
+        line = await reader.readline()
+        if not line:
+            break
+        try:
+            job = json.loads(line.decode("utf-8").strip())
+        except Exception:
+            continue
+        asyncio.create_task(handle(job))
+
+asyncio.run(main())
+`.trim();
+
+let edgeWorkerProc = null;
+let edgeWorkerBuf = '';
+let edgeWorkerSeq = 0;
+const edgeWorkerPending = new Map();
+
+function killEdgeWorker() {
+  if (edgeWorkerProc) {
+    try {
+      edgeWorkerProc.kill('SIGTERM');
+    } catch (_) {}
+    edgeWorkerProc = null;
+  }
+}
+
+function ensureEdgeWorker() {
+  if (edgeWorkerProc && !edgeWorkerProc.killed && edgeWorkerProc.exitCode === null) {
+    return edgeWorkerProc;
+  }
+  if (!fs.existsSync(EDGE_TTS_PY)) return null;
+  const proc = spawn(EDGE_TTS_PY, ['-u', '-c', EDGE_WORKER_CODE], {
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  edgeWorkerProc = proc;
+  edgeWorkerBuf = '';
+  proc.stdout.on('data', (chunk) => {
+    edgeWorkerBuf += chunk.toString('utf8');
+    let nl;
+    while ((nl = edgeWorkerBuf.indexOf('\n')) >= 0) {
+      const line = edgeWorkerBuf.slice(0, nl).trim();
+      edgeWorkerBuf = edgeWorkerBuf.slice(nl + 1);
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line);
+        const pending = edgeWorkerPending.get(msg.id);
+        if (pending) {
+          edgeWorkerPending.delete(msg.id);
+          clearTimeout(pending.timer);
+          if (msg.ok) pending.resolve();
+          else pending.reject(new Error(msg.err || 'edge_worker_err'));
+        }
+      } catch (_) {}
     }
-    const id = crypto.randomBytes(6).toString('hex');
-    const tmpFile = path.join(os.tmpdir(), `poker_tts_${id}.mp3`);
-    const fxFile = path.join(os.tmpdir(), `poker_tts_${id}_fx.mp3`);
-    const cleanup = () => {
-      fs.promises.unlink(tmpFile).catch(() => {});
-      fs.promises.unlink(fxFile).catch(() => {});
-    };
+  });
+  proc.on('exit', () => {
+    if (edgeWorkerProc === proc) edgeWorkerProc = null;
+    for (const [id, p] of edgeWorkerPending.entries()) {
+      clearTimeout(p.timer);
+      p.reject(new Error('edge_worker_exited'));
+      edgeWorkerPending.delete(id);
+    }
+  });
+  proc.on('error', () => {
+    if (edgeWorkerProc === proc) edgeWorkerProc = null;
+  });
+  return proc;
+}
+
+function runEdgeSynthesisToFile(text, packCfg, tmpFile) {
+  const proc = ensureEdgeWorker();
+  if (proc && proc.stdin && !proc.stdin.destroyed) {
+    return new Promise((resolve, reject) => {
+      const id = ++edgeWorkerSeq;
+      const timer = setTimeout(() => {
+        edgeWorkerPending.delete(id);
+        reject(new Error('edge_worker_timeout'));
+      }, 6500);
+      edgeWorkerPending.set(id, { resolve, reject, timer });
+      try {
+        proc.stdin.write(
+          JSON.stringify({
+            id,
+            text,
+            voice: packCfg.voice,
+            rate: packCfg.rate || '+8%',
+            pitch: packCfg.pitch || '',
+            out: tmpFile
+          }) + '\n'
+        );
+      } catch (err) {
+        clearTimeout(timer);
+        edgeWorkerPending.delete(id);
+        reject(err);
+      }
+    });
+  }
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(EDGE_TTS_BIN)) return reject(new Error('edge_tts_missing'));
     const args = ['--voice', packCfg.voice, `--rate=${packCfg.rate}`];
     if (packCfg.pitch) args.push(`--pitch=${packCfg.pitch}`);
     args.push('--text', text, '--write-media', tmpFile);
-    execFile(EDGE_TTS_BIN, args, { timeout: 7500, maxBuffer: 256 * 1024 }, async (err) => {
-      if (err) {
-        cleanup();
-        return reject(err);
-      }
-      try {
-        let finalFile = tmpFile;
-        if (packCfg.filterComplex || packCfg.ffmpegFilter) {
-          try {
-            await applyFfmpegFilter(tmpFile, fxFile, packCfg);
-            finalFile = fxFile;
-          } catch (fxErr) {
-            console.warn('TTS ffmpeg filter fallback:', fxErr.message);
-          }
-        }
-        const buf = await fs.promises.readFile(finalFile);
-        cleanup();
-        if (!buf || buf.length < 200) return reject(new Error('edge_tts_empty'));
-        resolve(buf);
-      } catch (readErr) {
-        cleanup();
-        reject(readErr);
-      }
+    execFile(EDGE_TTS_BIN, args, { timeout: 7500, maxBuffer: 256 * 1024 }, (err) => {
+      if (err) return reject(err);
+      resolve();
     });
   });
+}
+
+async function synthesizeEdgeTts(text, packCfg) {
+  const id = crypto.randomBytes(6).toString('hex');
+  const tmpFile = path.join(os.tmpdir(), `poker_tts_${id}.mp3`);
+  const fxFile = path.join(os.tmpdir(), `poker_tts_${id}_fx.mp3`);
+  const cleanup = () => {
+    fs.promises.unlink(tmpFile).catch(() => {});
+    fs.promises.unlink(fxFile).catch(() => {});
+  };
+  try {
+    await runEdgeSynthesisToFile(text, packCfg, tmpFile);
+    let finalFile = tmpFile;
+    if (packCfg.filterComplex || packCfg.ffmpegFilter) {
+      try {
+        await applyFfmpegFilter(tmpFile, fxFile, packCfg);
+        finalFile = fxFile;
+      } catch (fxErr) {
+        console.warn('TTS ffmpeg filter fallback:', fxErr.message);
+      }
+    }
+    const buf = await fs.promises.readFile(finalFile);
+    cleanup();
+    if (!buf || buf.length < 200) throw new Error('edge_tts_empty');
+    return buf;
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
 }
 
 async function synthesizeBaiduTts(text, spd) {
@@ -1132,8 +1266,9 @@ async function synthesizeBaiduTts(text, spd) {
   return buf;
 }
 
+// Studio-clean vocal leveling chain: denoise first (no noise pumping!), gentle compression, EBU R128 loudnorm, 450ms tail pad
 const TTS_LEVELING_FILTER =
-  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=90,speechnorm=e=12.5:r=0.0001:l=1,acompressor=threshold=-20dB:ratio=4:attack=5:release=60:makeup=2,alimiter=limit=0.90:attack=3:release=40,apad=pad_dur=0.45';
+  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=110,lowpass=f=7600,afftdn=nf=-28:nr=12:tn=1,acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80:knee=6:makeup=1,loudnorm=I=-16:TP=-1.5:LRA=5,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.45';
 
 function prepareCosyVoiceText(text) {
   let s = String(text || '').trim();
@@ -1220,15 +1355,16 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
   const cached = ttsAudioCache.get(cacheKey);
   if (cached) return cached;
 
-  // Persistent disk cache for paid cloned TTS so repeated lines cost ¥0 and survive restarts!
+  // Persistent disk cache for both cloned CosyVoice2 and Edge TTS so repeated lines play in ~2ms & survive restarts!
   const diskHash = crypto.createHash('sha1').update(cacheKey).digest('hex');
   const diskPath = path.join(ttsDiskCacheDir, `${diskHash}.mp3`);
-  if (cfg.engineType === 'siliconflow') {
+  if (cfg.engineType === 'siliconflow' || !cfg.engineType) {
     try {
       const diskBuf = await fs.promises.readFile(diskPath);
       if (diskBuf && diskBuf.length >= 200) {
-        const entry = { buf: diskBuf, engine: `cosyvoice2-disk-cache:${keyPrefix}` };
-        if (ttsAudioCache.size >= 600) {
+        const tag = cfg.engineType === 'siliconflow' ? 'cosyvoice2-disk-cache' : 'edge-disk-cache';
+        const entry = { buf: diskBuf, engine: `${tag}:${keyPrefix}` };
+        if (ttsAudioCache.size >= 1200) {
           const oldestKey = ttsAudioCache.keys().next().value;
           if (oldestKey) ttsAudioCache.delete(oldestKey);
         }
@@ -1250,29 +1386,32 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
         : cfg.engineType === 'baidu'
           ? `baidu-tingting:${keyPrefix}`
           : `edge:${keyPrefix}:${cfg.voice}`;
+    let cacheToDisk = false;
     try {
       if (cfg.engineType === 'siliconflow') {
-        const curve = TINGTING_PACK_PITCH[packKey] || TINGTING_PACK_PITCH.drama;
-        buf = await synthesizeSiliconFlowTts(raw, curve.sfSpeed || 1.06);
-        // Save to persistent disk cache asynchronously (best-effort)
-        fs.promises
-          .mkdir(ttsDiskCacheDir, { recursive: true })
-          .then(() => fs.promises.writeFile(diskPath, buf))
-          .catch(() => {});
+        buf = await synthesizeSiliconFlowTts(raw);
+        cacheToDisk = true;
       } else if (cfg.engineType === 'baidu') {
         const curve = TINGTING_PACK_PITCH[packKey] || TINGTING_PACK_PITCH.drama;
         const filter = `asetrate=16000*${curve.p},aresample=24000,atempo=${curve.t},equalizer=f=2800:t=q:w=1.6:g=4,highpass=f=180,volume=1.18,apad=pad_dur=0.35`;
         buf = await synthesizeBaiduWithFilter(raw, cfg.spd || 5, filter);
       } else {
         buf = await synthesizeEdgeTts(raw, cfg);
+        cacheToDisk = true;
       }
     } catch (primaryErr) {
       console.warn(`TTS primary fallback (${keyPrefix}):`, primaryErr.message);
       engine = 'baidu-fallback';
       buf = await synthesizeBaiduTts(raw, spd);
     }
+    if (cacheToDisk && buf && buf.length >= 200) {
+      fs.promises
+        .mkdir(ttsDiskCacheDir, { recursive: true })
+        .then(() => fs.promises.writeFile(diskPath, buf))
+        .catch(() => {});
+    }
     const entry = { buf, engine };
-    if (ttsAudioCache.size >= 600) {
+    if (ttsAudioCache.size >= 1200) {
       const oldestKey = ttsAudioCache.keys().next().value;
       if (oldestKey) ttsAudioCache.delete(oldestKey);
     }
@@ -2263,6 +2402,7 @@ function gracefulShutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`\n收到 ${signal}，正在落盘保存最新房态与资料…`);
+  killEdgeWorker();
   persistRoomsNow();
   persistProfilesNow();
   server.close(() => process.exit(0));
@@ -2277,20 +2417,41 @@ server.listen(PORT, HOST, () => {
   console.log(`  本机访问：http://localhost:${PORT}`);
   if (lanIp) console.log(`  同 Wi-Fi 手机扫码/直连：http://${lanIp}:${PORT}`);
   console.log('');
+  // Boot persistent edge-tts worker early so cold Edge requests skip Python startup
+  ensureEdgeWorker();
   setTimeout(async () => {
-    let warmCount = 0;
-    let synthCount = 0;
-    for (const item of TTS_PREWARM_SAMPLES) {
-      if (shuttingDown) break;
-      try {
-        const res = await generateTtsAudio(item.text, item.pack, 5, item.voice || '');
-        warmCount += 1;
-        if (res && !String(res.engine || '').includes('cache')) {
-          synthCount += 1;
-          await new Promise((r) => setTimeout(r, 120));
-        }
-      } catch (_) {}
+    const runBatch = async (label, items, delayMs = 100) => {
+      let ok = 0;
+      let fresh = 0;
+      for (const item of items) {
+        if (shuttingDown) break;
+        try {
+          const res = await generateTtsAudio(item.text, item.pack, 5, item.voice || '');
+          ok += 1;
+          if (res && !String(res.engine || '').includes('cache')) {
+            fresh += 1;
+            if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          }
+        } catch (_) {}
+      }
+      console.log(`[TTS Prewarm:${label}] Ready: ${ok}/${items.length} (fresh synth: ${fresh})`);
+    };
+
+    // 1) Primary cloned Apple Tingting voice (all 18 pack samples + 66 quick taunts)
+    await runBatch('apple', TTS_PREWARM_SAMPLES, 100);
+
+    // 2) Free Edge TTS: all 84 lines for auto (随风格男声) + all 18 pack samples across all 6 named timbres
+    const edgeAutoItems = TTS_PREWARM_SAMPLES.map((x) => ({ pack: x.pack, voice: '', text: x.text }));
+    await runBatch('edge-auto', edgeAutoItems, 80);
+
+    const sampleItems = TTS_PREWARM_SAMPLES.filter((x) => x.isSample);
+    const namedTimbres = ['yunxi', 'yunjian', 'yunyang', 'xiaobei', 'shaanxi', 'xiaoxiao'];
+    const timbreItems = [];
+    for (const v of namedTimbres) {
+      for (const s of sampleItems) {
+        timbreItems.push({ pack: s.pack, voice: v, text: s.text });
+      }
     }
-    console.log(`[TTS Prewarm] Ready: ${warmCount}/${TTS_PREWARM_SAMPLES.length} (fresh synth: ${synthCount})`);
+    await runBatch('edge-timbres', timbreItems, 80);
   }, 1500).unref();
 });
