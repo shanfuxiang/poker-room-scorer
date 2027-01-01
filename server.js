@@ -835,40 +835,87 @@ const TTS_TIMBRE_VOICES = {
   shaanxi: { voice: 'zh-CN-shaanxi-XiaoniNeural', rate: '+8%', pitch: '' },
   xiaoxiao: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
 };
-// Mimics Apple iOS Safari "Eddy" (Eloquence quirky electronic male voice) with pack-specific formant/speed curves
+// 6 selectable "Apple iOS Eddy / Quirky Male" DSP & dialect presets, live-switchable without re-uploading Mini Program!
 const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/bin/ffmpeg';
-const TTS_APPLE_PACK_VOICES = {
-  jianghu: {
-    voice: 'zh-CN-YunyangNeural',
-    rate: '+6%',
+const ttsPresetFile = path.join(dataDir, 'tts_preset.json');
+const TTS_APPLE_PRESETS = {
+  eddy_formant: {
+    id: 'eddy_formant',
+    name: '① 电子共振腔（最像 iOS Eddy）',
+    desc: 'FFT 电子声码器融合男声，带经典电子嗡鸣感',
+    voice: 'zh-CN-YunxiNeural',
+    rate: '+8%',
     pitch: '',
-    ffmpegFilter: 'asetrate=24000*1.04,aresample=24000,atempo=1.04,aecho=0.88:0.8:7:0.32,equalizer=f=1150:t=q:w=2.2:g=5,equalizer=f=2400:t=q:w=2.5:g=4,highpass=f=140,lowpass=f=5200,volume=1.18'
+    filterComplex:
+      "[0:a]asplit=2[a][b];[a]afftfilt=real='hypot(re,im)':imag='0':win_size=256[rob];[b]asetrate=24000*1.08,aresample=24000,atempo=0.96[dry];[rob][dry]amix=inputs=2:weights=0.58 0.42,highpass=f=120,lowpass=f=5400,volume=1.65"
   },
-  roast: {
+  eddy_metallic: {
+    id: 'eddy_metallic',
+    name: '② 金属机械搞怪男声',
+    desc: '强金属 Flanger 共振 + 俏皮变调，机器人吐槽味十足',
     voice: 'zh-CN-YunyangNeural',
     rate: '+8%',
     pitch: '',
-    ffmpegFilter: 'asetrate=24000*1.11,aresample=24000,atempo=1.04,aecho=0.88:0.8:6:0.34,equalizer=f=1250:t=q:w=2.2:g=5.5,equalizer=f=2550:t=q:w=2.5:g=4.5,highpass=f=150,lowpass=f=5400,volume=1.18'
+    ffmpegFilter:
+      'asetrate=24000*1.09,aresample=24000,atempo=1.02,flanger=delay=3:depth=2.6:regen=58:speed=3,equalizer=f=1400:t=q:w=2:g=6,highpass=f=150,lowpass=f=5000,volume=1.25'
   },
-  drama: {
-    voice: 'zh-CN-YunyangNeural',
-    rate: '+7%',
+  eddy_retro: {
+    id: 'eddy_retro',
+    name: '③ 复古牌室大喇叭电子腔',
+    desc: '9-bit 复古电子合成颗粒感 + 轻回响，辨识度拉满',
+    voice: 'zh-CN-YunxiNeural',
+    rate: '+8%',
     pitch: '',
-    ffmpegFilter: 'asetrate=24000*1.08,aresample=24000,atempo=1.04,aecho=0.88:0.8:7:0.34,equalizer=f=1200:t=q:w=2.2:g=5.5,equalizer=f=2450:t=q:w=2.5:g=4.5,highpass=f=140,lowpass=f=5300,volume=1.18'
+    ffmpegFilter:
+      'asetrate=24000*1.05,aresample=24000,atempo=1.04,highpass=f=300,lowpass=f=3600,acrusher=bits=9:mode=log:aa=1,aecho=0.85:0.8:6:0.35,volume=1.35'
   },
-  hype: {
-    voice: 'zh-CN-YunyangNeural',
-    rate: '+4%',
-    pitch: '',
-    ffmpegFilter: 'asetrate=24000*0.92,aresample=24000,atempo=1.12,aecho=0.88:0.8:8:0.32,equalizer=f=1050:t=q:w=2.2:g=5,equalizer=f=2200:t=q:w=2.5:g=4,highpass=f=120,lowpass=f=5000,volume=1.22'
+  eddy_cartoon: {
+    id: 'eddy_cartoon',
+    name: '④ 搞怪少年戏精男声',
+    desc: '活泼少年音 + 轻升调，说热梗特别欠揍好笑',
+    voice: 'zh-CN-YunxiaNeural',
+    rate: '+10%',
+    pitch: '+6Hz'
   },
-  classic: {
-    voice: 'zh-CN-YunyangNeural',
-    rate: '+6%',
-    pitch: '',
-    ffmpegFilter: 'asetrate=24000*1.00,aresample=24000,atempo=1.08,aecho=0.9:0.8:7:0.28,equalizer=f=1150:t=q:w=2.2:g=4.5,equalizer=f=2400:t=q:w=2.5:g=3.5,highpass=f=140,lowpass=f=5200,volume=1.15'
+  eddy_taiwan: {
+    id: 'eddy_taiwan',
+    name: '⑤ 搞笑台湾腔男声（云哲）',
+    desc: '天然呆萌台湾腔男声，念阴阳怪气台词笑果翻倍',
+    voice: 'zh-TW-YunJheNeural',
+    rate: '+12%',
+    pitch: ''
+  },
+  eddy_hk: {
+    id: 'eddy_hk',
+    name: '⑥ 港片牌神粤语男声（云龙）',
+    desc: '经典港片棋牌氛围男声，气场自带喜剧感',
+    voice: 'zh-HK-WanLungNeural',
+    rate: '+10%',
+    pitch: ''
   }
 };
+
+let activeApplePreset = 'eddy_formant';
+try {
+  if (fs.existsSync(ttsPresetFile)) {
+    const saved = JSON.parse(fs.readFileSync(ttsPresetFile, 'utf8'));
+    if (saved?.preset && TTS_APPLE_PRESETS[saved.preset]) {
+      activeApplePreset = saved.preset;
+    }
+  }
+} catch (_) {}
+
+function setActiveApplePreset(id) {
+  if (!TTS_APPLE_PRESETS[id]) return false;
+  activeApplePreset = id;
+  ttsAudioCache.clear();
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(ttsPresetFile, JSON.stringify({ preset: id, updatedAt: Date.now() }));
+  } catch (_) {}
+  return true;
+}
+
 const TTS_PREWARM_SAMPLES = [
   { pack: 'jianghu', voice: 'apple', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
   { pack: 'roast', voice: 'apple', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
@@ -879,13 +926,16 @@ const TTS_PREWARM_SAMPLES = [
 const ttsAudioCache = new Map();
 const ttsInFlight = new Map();
 
-function applyFfmpegFilter(inFile, outFile, filterStr) {
+function applyFfmpegFilter(inFile, outFile, packCfg) {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(FFMPEG_BIN)) return reject(new Error('ffmpeg_missing'));
+    const filterArgs = packCfg.filterComplex
+      ? ['-filter_complex', packCfg.filterComplex]
+      : ['-af', packCfg.ffmpegFilter];
     execFile(
       FFMPEG_BIN,
-      ['-y', '-i', inFile, '-af', filterStr, '-c:a', 'libmp3lame', '-ar', '24000', '-b:a', '64k', outFile],
-      { timeout: 5000, maxBuffer: 256 * 1024 },
+      ['-y', '-i', inFile, ...filterArgs, '-c:a', 'libmp3lame', '-ar', '24000', '-b:a', '64k', outFile],
+      { timeout: 6000, maxBuffer: 256 * 1024 },
       (err) => {
         if (err) return reject(err);
         resolve();
@@ -916,9 +966,9 @@ function synthesizeEdgeTts(text, packCfg) {
       }
       try {
         let finalFile = tmpFile;
-        if (packCfg.ffmpegFilter) {
+        if (packCfg.filterComplex || packCfg.ffmpegFilter) {
           try {
-            await applyFfmpegFilter(tmpFile, fxFile, packCfg.ffmpegFilter);
+            await applyFfmpegFilter(tmpFile, fxFile, packCfg);
             finalFile = fxFile;
           } catch (fxErr) {
             console.warn('TTS ffmpeg filter fallback:', fxErr.message);
@@ -954,9 +1004,12 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
   const packKey = TTS_PACK_VOICES[packId] ? packId : 'jianghu';
   let cfg;
   let keyPrefix;
-  if (voiceOverride === 'apple') {
-    cfg = TTS_APPLE_PACK_VOICES[packKey] || TTS_APPLE_PACK_VOICES.jianghu;
-    keyPrefix = `apple_eddy_${packKey}`;
+  if (TTS_APPLE_PRESETS[voiceOverride]) {
+    cfg = TTS_APPLE_PRESETS[voiceOverride];
+    keyPrefix = voiceOverride;
+  } else if (voiceOverride === 'apple') {
+    cfg = TTS_APPLE_PRESETS[activeApplePreset] || TTS_APPLE_PRESETS.eddy_formant;
+    keyPrefix = `apple_${activeApplePreset}`;
   } else if (TTS_TIMBRE_VOICES[voiceOverride]) {
     cfg = TTS_TIMBRE_VOICES[voiceOverride];
     keyPrefix = voiceOverride;
@@ -974,7 +1027,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
 
   const work = (async () => {
     let buf = null;
-    let engine = `edge:${cfg.voice}`;
+    let engine = `edge:${keyPrefix}:${cfg.voice}`;
     try {
       buf = await synthesizeEdgeTts(raw, cfg);
     } catch (edgeErr) {
@@ -1013,15 +1066,122 @@ app.get('/api/tts', async (req, res) => {
 
   try {
     const { buf, engine } = await generateTtsAudio(raw, packId, spd, voiceOverride);
+    console.log(`[TTS] pack=${packId} voice=${voiceOverride || 'auto'} engine=${engine} len=${buf.length}`);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', String(buf.length));
     res.setHeader('X-TTS-Engine', engine);
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'no-store');
     res.end(buf);
   } catch (err) {
     console.warn('TTS error:', err.message);
     res.status(502).json({ error: 'tts_timeout' });
   }
+});
+
+app.get('/api/tts/apple-preset', (_req, res) => {
+  res.json({
+    active: activeApplePreset,
+    presets: Object.values(TTS_APPLE_PRESETS).map((p) => ({ id: p.id, name: p.name, desc: p.desc }))
+  });
+});
+
+app.post('/api/tts/apple-preset', (req, res) => {
+  const id = String(req.body?.preset || '').trim();
+  if (!setActiveApplePreset(id)) {
+    return res.status(400).json({ error: 'invalid_preset' });
+  }
+  console.log(`[TTS] activeApplePreset switched -> ${id}`);
+  res.json({ ok: true, active: activeApplePreset });
+});
+
+app.get('/tts-lab', (_req, res) => {
+  const presetsJson = JSON.stringify(
+    Object.values(TTS_APPLE_PRESETS).map((p) => ({ id: p.id, name: p.name, desc: p.desc }))
+  );
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(`<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>🎙️ 熊猫牌桌记分 · 音色试听调音台</title>
+  <style>
+    body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f4f6fb;color:#171c2b;padding:18px 16px 40px}
+    .card{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 8px 24px -12px rgba(15,23,42,.14);border:1px solid #e6eaf5}
+    h1{font-size:19px;margin:0 0 6px}
+    .sub{font-size:13px;color:#64748b;margin:0 0 12px;line-height:1.5}
+    .native-box{background:#eef2ff;border:1px solid #c7d2fe;border-radius:14px;padding:12px}
+    .voice-meta{font-size:12px;color:#3730a3;margin-top:8px;word-break:break-all;font-family:monospace}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #eef1f7}
+    .row:first-child{border-top:0;padding-top:4px}
+    .p-name{font-size:15px;font-weight:800}
+    .p-desc{font-size:12px;color:#64748b;margin-top:3px}
+    .btns{display:flex;gap:8px;flex-shrink:0}
+    button{border:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer}
+    .btn-play{background:#eef2ff;color:#3235b8}
+    .btn-use{background:#3235b8;color:#fff}
+    .btn-use.active{background:#059669}
+    .btn-native{background:#111827;color:#fff;width:100%;padding:11px;font-size:14px}
+    .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:700;display:none}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🎙️ 音色现场对比调音台</h1>
+    <p class="sub">先点下面听一下你苹果浏览器原声，再试听 6 种小程序搞怪男声，点「设为小程序音色」立即同步生效（无需重扫二维码）。</p>
+    <div class="native-box">
+      <button class="btn-native" onclick="playNative()">📱 播放当前手机浏览器原声（并检测音色名）</button>
+      <div id="nativeInfo" class="voice-meta">点击上方按钮可自动识别你手机当前语音名…</div>
+    </div>
+  </div>
+  <div class="card" id="list"></div>
+  <div class="toast" id="toast"></div>
+  <script>
+    const SAMPLE = '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！';
+    const presets = ${presetsJson};
+    let activeId = ${JSON.stringify(activeApplePreset)};
+    let audio = new Audio();
+    function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',2200);}
+    function playNative(){
+      if(!('speechSynthesis' in window)){document.getElementById('nativeInfo').textContent='当前环境不支持 speechSynthesis';return;}
+      const voices = speechSynthesis.getVoices() || [];
+      const zh = voices.filter(v => /zh|cmn|chinese/i.test(v.lang));
+      const picked = zh.find(v => /zh[-_]cn/i.test(v.lang) && /tingting|xiaoxiao|yunxi|yunjian|meijia|natural|google/i.test(v.name)) || zh.find(v => /zh[-_]cn/i.test(v.lang)) || zh[0];
+      document.getElementById('nativeInfo').textContent = picked ? ('检测到手机原声：' + picked.name + ' (' + picked.lang + ') | 共 ' + zh.length + ' 个中文语音') : '使用系统默认中文语音';
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(SAMPLE);
+      u.lang = 'zh-CN';
+      if(picked) u.voice = picked;
+      u.rate = 1.11; u.pitch = 1.12;
+      speechSynthesis.speak(u);
+    }
+    function playPreset(id){
+      audio.pause();
+      audio = new Audio('/api/tts?text=' + encodeURIComponent(SAMPLE) + '&voice=' + encodeURIComponent(id) + '&t=' + Date.now());
+      audio.play().catch(()=>toast('播放失败请重试'));
+    }
+    async function usePreset(id){
+      const r = await fetch('/api/tts/apple-preset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({preset:id})});
+      if(r.ok){activeId=id;render();toast('✅ 已同步到小程序！切回小程序即可试听');}
+    }
+    function render(){
+      document.getElementById('list').innerHTML = presets.map(p => \`
+        <div class="row">
+          <div>
+            <div class="p-name">\${p.name}</div>
+            <div class="p-desc">\${p.desc}</div>
+          </div>
+          <div class="btns">
+            <button class="btn-play" onclick="playPreset('\${p.id}')">试听</button>
+            <button class="btn-use \${activeId===p.id?'active':''}" onclick="usePreset('\${p.id}')">\${activeId===p.id?'使用中':'用这个'}</button>
+          </div>
+        </div>\`).join('');
+    }
+    render();
+  </script>
+</body>
+</html>`);
 });
 
 // Create a new room
