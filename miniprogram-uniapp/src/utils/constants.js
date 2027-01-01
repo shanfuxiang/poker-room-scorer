@@ -131,12 +131,12 @@ export const TAKEOVER_EFFECTS = [
 ];
 
 export const QUICK_TAUNTS = [
-  { key: 'hurry', emoji: '⏰', label: '快点啊花都谢了' },
-  { key: 'bomb', emoji: '💣', label: '手里憋着炸弹呢' },
-  { key: 'acting', emoji: '🎭', label: '别演了牌肯定好' },
-  { key: 'luck', emoji: '🍀', label: '这把必须翻盘' },
-  { key: 'respect', emoji: '🫡', label: '老板大气！' },
-  { key: 'tea', emoji: '🧋', label: '喝口奶茶压压惊' }
+  { key: 'hurry', emoji: '⏰', short: '催出牌', label: '快点啊花都谢了' },
+  { key: 'bomb', emoji: '💣', short: '憋炸弹', label: '手里憋着炸弹呢' },
+  { key: 'acting', emoji: '🎭', short: '别演了', label: '别演了牌肯定好' },
+  { key: 'luck', emoji: '🍀', short: '必翻盘', label: '这把必须翻盘' },
+  { key: 'respect', emoji: '🫡', short: '老板大气', label: '老板大气！' },
+  { key: 'tea', emoji: '🧋', short: '压压惊', label: '喝口奶茶压压惊' }
 ];
 
 export const ROULETTE_PROMPTS = [

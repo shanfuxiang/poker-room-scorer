@@ -289,16 +289,35 @@
               </view>
             </view>
 
-            <!-- QUICK TAUNT & VOICE BAR -->
-            <scroll-view scroll-x class="taunt-scroll" show-scrollbar="false">
-              <view class="taunt-row">
-                <view class="taunt-chip accent" @tap="sendRandomTaunt">🎲 随机整活</view>
-                <view v-for="t in QUICK_TAUNTS" :key="t.key" class="taunt-chip" @tap="sendTaunt(t)">
-                  <text>{{ t.emoji }} {{ t.label }}</text>
+            <!-- QUICK VOICE & TAUNT CARD (ZERO-SCROLL 3x2 THUMB GRID) -->
+            <view class="voice-quick-card">
+              <view class="vq-head">
+                <view class="vq-status" :class="{ muted: !soundEnabled, speaking: isSpeaking }" @tap="openVoiceModal('packs')">
+                  <view class="vq-dot" :class="{ on: soundEnabled && ttsEnabled, sfx: soundEnabled && !ttsEnabled, pulse: isSpeaking }"></view>
+                  <text class="vq-status-txt">{{ voiceStatusLabel }}</text>
                 </view>
-                <view class="taunt-chip accent" @tap="showVoiceModal = true">🎙️ 换语音包</view>
+                <view class="vq-head-acts">
+                  <view class="vq-mini-btn accent" @tap="sendRandomTaunt">
+                    <text>🎲 整活</text>
+                  </view>
+                  <view class="vq-mini-btn" @tap="openVoiceModal('packs')">
+                    <text>🎙️ 换声</text>
+                  </view>
+                </view>
               </view>
-            </scroll-view>
+              <view class="vq-grid">
+                <view
+                  v-for="t in QUICK_TAUNTS"
+                  :key="t.key"
+                  class="vq-btn"
+                  :class="{ firing: activeTauntKey === t.key }"
+                  @tap="sendTaunt(t)"
+                >
+                  <text class="vq-em">{{ t.emoji }}</text>
+                  <text class="vq-lb">{{ t.short || t.label }}</text>
+                </view>
+              </view>
+            </view>
 
             <!-- LIVE ACTIVITY FEED CARD -->
             <view class="card-surface feed-card">
@@ -486,95 +505,115 @@
       </view>
     </view>
 
-    <!-- MODAL: VOICE & 5-PACK TTS SETTINGS (1:1 H5 SCREENSHOT REPLICA) -->
+    <!-- MODAL: VOICE & 5-PACK TTS SETTINGS -->
     <view v-if="showVoiceModal" class="modal-mask" @tap="showVoiceModal = false">
-      <view class="modal-sheet" @tap.stop>
+      <view class="modal-sheet voice-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">特色语音风格包（5套可选）</text>
+          <view>
+            <text class="modal-title">🎙️ 牌桌语音中心</text>
+            <text class="modal-sub">当前：{{ currentVoicePack.name }} · {{ currentVoiceTimbre.label }}</text>
+          </view>
           <text class="modal-close" @tap="showVoiceModal = false">✕</text>
         </view>
 
-        <view class="calc-tabs">
-          <view class="calc-tab" :class="{ active: voiceModalTab === 'taunts' }" @tap="voiceModalTab = 'taunts'">
-            <text>📣 语音嘴炮 & 弹幕</text>
+        <!-- 1-ROW 3-MODE AUDIO SWITCH (REPLACES 2 BULKY SWITCH CARDS) -->
+        <view class="audio-mode-bar">
+          <view class="am-item" :class="{ active: audioMode === 'mute' }" @tap="setAudioMode('mute')">
+            <text>🔇 静音</text>
           </view>
-          <view class="calc-tab" :class="{ active: voiceModalTab === 'packs' }" @tap="voiceModalTab = 'packs'">
-            <text>🔊 特色语音包</text>
+          <view class="am-item" :class="{ active: audioMode === 'sfx' }" @tap="setAudioMode('sfx')">
+            <text>🔔 仅音效</text>
+          </view>
+          <view class="am-item" :class="{ active: audioMode === 'all' }" @tap="setAudioMode('all')">
+            <text>🔊 音效+播报</text>
           </view>
         </view>
 
-        <template v-if="voiceModalTab === 'packs'">
-          <view class="voice-toggle-card">
-            <view class="vt-left">
-              <text class="set-t">{{ soundEnabled ? '🔊 声音总开关已开启' : '🔇 声音总开关已关闭' }}</text>
-              <text class="set-s">点击开启或任选下方语音包，立即发声</text>
-            </view>
-            <switch :checked="soundEnabled" color="#3235b8" @change="onToggleSound($event.detail.value)" />
+        <view class="calc-tabs compact">
+          <view class="calc-tab" :class="{ active: voiceModalTab === 'packs' }" @tap="voiceModalTab = 'packs'">
+            <text>🎛️ 音色 & 风格包</text>
           </view>
-
-          <view class="voice-toggle-card">
-            <view class="vt-left">
-              <text class="set-t">🗣️ 语音播报念字</text>
-              <text class="set-s">关闭后安静打牌，仅保留清脆积分与道具音效</text>
-            </view>
-            <switch :checked="soundEnabled && ttsEnabled" color="#3235b8" @change="onToggleTts($event.detail.value)" />
+          <view class="calc-tab" :class="{ active: voiceModalTab === 'taunts' }" @tap="voiceModalTab = 'taunts'">
+            <text>📣 快捷语音嘴炮</text>
           </view>
+        </view>
 
-          <view class="timbre-section">
-            <text class="sub-label">🎙️ 播报音色（左右滑 · 点一下立刻试听）：</text>
+        <scroll-view scroll-y class="voice-modal-scroll" show-scrollbar="false">
+          <template v-if="voiceModalTab === 'packs'">
+            <view class="voice-sec-head">
+              <text class="voice-sec-title">① 播报音色</text>
+              <text class="voice-sec-hint">左右滑 · 点一下立即试听</text>
+            </view>
             <scroll-view scroll-x class="timbre-scroll" :show-scrollbar="false">
               <view class="timbre-row">
                 <view
                   v-for="tb in VOICE_TIMBRES"
                   :key="tb.id"
-                  class="tag-chip timbre-chip"
-                  :class="{ active: voiceTimbreId === tb.id }"
+                  class="timbre-pill"
+                  :class="{ active: voiceTimbreId === tb.id, featured: tb.id === 'apple' }"
                   @tap="setVoiceTimbre(tb.id)"
                 >
                   <text>{{ tb.label }}</text>
                 </view>
               </view>
             </scroll-view>
-          </view>
 
-          <view class="voice-list">
-            <view
-              v-for="vp in VOICE_PACKS"
-              :key="vp.id"
-              class="voice-card"
-              :class="{ active: voicePackId === vp.id }"
-              @tap="pickVoicePack(vp.id)"
-            >
-              <text class="vp-em">{{ vp.emoji }}</text>
-              <view class="vp-mid">
-                <view class="vp-row">
-                  <text class="vp-name">{{ vp.name }}</text>
-                  <text v-if="voicePackId === vp.id" class="vp-using">使用中</text>
-                  <text class="vp-badge">{{ vp.badge }}</text>
+            <view class="voice-sec-head mt20">
+              <text class="voice-sec-title">② 台词风格包</text>
+              <text class="voice-sec-hint">5 套不重样词库</text>
+            </view>
+            <view class="voice-list">
+              <view
+                v-for="vp in VOICE_PACKS"
+                :key="vp.id"
+                class="voice-card"
+                :class="{ active: voicePackId === vp.id }"
+                @tap="pickVoicePack(vp.id)"
+              >
+                <view class="vp-em-box">
+                  <text class="vp-em">{{ vp.emoji }}</text>
                 </view>
-                <text class="vp-desc">{{ vp.desc }}</text>
-              </view>
-              <view class="vp-play-pill" @tap.stop="onPreviewVoicePack(vp.id)">
-                <text>🔊 试听</text>
+                <view class="vp-mid">
+                  <view class="vp-row">
+                    <text class="vp-name">{{ vp.name }}</text>
+                    <text v-if="voicePackId === vp.id" class="vp-using">使用中</text>
+                    <text v-else class="vp-badge">{{ vp.badge }}</text>
+                  </view>
+                  <text class="vp-desc">{{ vp.desc }}</text>
+                </view>
+                <view
+                  class="vp-play-pill"
+                  :class="{ playing: previewingPackId === vp.id }"
+                  @tap.stop="onPreviewVoicePack(vp.id)"
+                >
+                  <text>{{ previewingPackId === vp.id ? '🔊 播报中' : '▶ 试听' }}</text>
+                </view>
               </view>
             </view>
-          </view>
-        </template>
+          </template>
 
-        <template v-else>
-          <text class="sub-label">点击发送快捷语音嘴炮（按当前语音包风格实时全桌播报）：</text>
-          <view class="action-grid">
-            <view
-              v-for="t in QUICK_TAUNTS"
-              :key="t.key"
-              class="action-tile"
-              @tap="sendTauntFromModal(t)"
-            >
-              <text>{{ t.emoji }} {{ t.label }}</text>
+          <template v-else>
+            <view class="taunt-rand-banner" @tap="sendRandomTauntFromModal">
+              <text class="trb-title">🎲 随机整活来一句</text>
+              <text class="trb-sub">按「{{ currentVoicePack.name }}」风格全桌秒播</text>
             </view>
-          </view>
-        </template>
+            <view class="taunt-modal-grid">
+              <view
+                v-for="t in QUICK_TAUNTS"
+                :key="t.key"
+                class="tm-card"
+                @tap="sendTauntFromModal(t)"
+              >
+                <view class="tm-top">
+                  <text class="tm-em">{{ t.emoji }}</text>
+                  <text class="tm-title">{{ t.short || t.label }}</text>
+                </view>
+                <text class="tm-preview">{{ getTauntPreview(t.key, voicePackId) || t.label }}</text>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
       </view>
     </view>
 
@@ -974,6 +1013,9 @@ import {
   ttsEnabled,
   voicePackId,
   voiceTimbreId,
+  isSpeaking,
+  previewingPackId,
+  getTauntPreview,
   setSoundEnabled,
   setTtsEnabled,
   setVoicePack,
@@ -1026,6 +1068,7 @@ const savingMyProfile = ref(false);
 const avCategory = ref('abstract');
 const showVoiceModal = ref(false);
 const voiceModalTab = ref('packs');
+const activeTauntKey = ref('');
 const showFastCalcModal = ref(false);
 const fastMode = ref('1vN');
 const fastWinnerId = ref('');
@@ -1338,6 +1381,40 @@ function onCycleTheme() {
   uni.showToast({ title: `已切换「${next.name}」`, icon: 'none' });
 }
 
+const currentVoicePack = computed(() => VOICE_PACKS.find((p) => p.id === voicePackId.value) || VOICE_PACKS[0]);
+const currentVoiceTimbre = computed(() => VOICE_TIMBRES.find((t) => t.id === voiceTimbreId.value) || VOICE_TIMBRES[0]);
+const audioMode = computed(() => {
+  if (!soundEnabled.value) return 'mute';
+  return ttsEnabled.value ? 'all' : 'sfx';
+});
+const voiceStatusLabel = computed(() => {
+  if (!soundEnabled.value) return '已静音 · 点此开启语音';
+  if (!ttsEnabled.value) return '仅保留音效 · 点此开播报';
+  const shortTimbre = String(currentVoiceTimbre.value.label || '').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').slice(0, 6);
+  return `${currentVoicePack.value.name} · ${shortTimbre}`;
+});
+
+function openVoiceModal(tab = 'packs') {
+  playSfx('tap');
+  voiceModalTab.value = tab;
+  showVoiceModal.value = true;
+}
+
+function setAudioMode(mode) {
+  if (mode === 'mute') {
+    setSoundEnabled(false);
+    uni.showToast({ title: '已开启静音模式', icon: 'none' });
+  } else if (mode === 'sfx') {
+    setSoundEnabled(true);
+    setTtsEnabled(false);
+    uni.showToast({ title: '仅保留积分音效', icon: 'none' });
+  } else {
+    setSoundEnabled(true);
+    setTtsEnabled(true);
+    uni.showToast({ title: '音效与语音播报已开启', icon: 'none' });
+  }
+}
+
 function onToggleSound(val) {
   setSoundEnabled(val);
 }
@@ -1357,6 +1434,11 @@ function onPreviewVoicePack(id) {
 function sendTauntFromModal(t) {
   showVoiceModal.value = false;
   sendTaunt(t);
+}
+
+function sendRandomTauntFromModal() {
+  showVoiceModal.value = false;
+  sendRandomTaunt();
 }
 
 function toggleLayoutMode() {
@@ -2065,7 +2147,13 @@ function sendRandomTaunt() {
   sendTaunt(pick);
 }
 
+let activeTauntTimer = null;
 async function sendTaunt(t) {
+  activeTauntKey.value = t.key;
+  if (activeTauntTimer) clearTimeout(activeTauntTimer);
+  activeTauntTimer = setTimeout(() => {
+    activeTauntKey.value = '';
+  }, 700);
   try {
     await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/interact`, 'POST', {
       actorId: myId.value,
@@ -2923,10 +3011,25 @@ function openPoster() {
 .pc-score { font-size: 36rpx; font-weight: 900; }
 .pc-give { padding: 10rpx 24rpx; border-radius: 18rpx; background: var(--brand-soft); color: var(--brand); font-size: 23rpx; font-weight: 800; }
 
-.taunt-scroll { width: 100%; white-space: nowrap; margin-bottom: 14rpx; }
-.taunt-row { display: inline-flex; gap: 12rpx; padding: 4rpx 2rpx; }
-.taunt-chip { padding: 10rpx 20rpx; border-radius: 999rpx; background: var(--surface); border: 1rpx solid var(--border-soft); color: var(--ink); font-size: 22rpx; font-weight: 700; }
-.taunt-chip.accent { background: var(--brand-soft); color: var(--brand); }
+.voice-quick-card { background: var(--surface); border: 1rpx solid var(--border-soft); border-radius: 26rpx; padding: 16rpx 18rpx 18rpx; margin-bottom: 16rpx; box-shadow: 0 6rpx 18rpx -8rpx rgba(15, 23, 42, 0.08); }
+.vq-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 14rpx; }
+.vq-status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10rpx; padding: 8rpx 14rpx; border-radius: 999rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); }
+.vq-status.muted { opacity: 0.72; }
+.vq-status.speaking { border-color: var(--brand); background: var(--brand-soft); }
+.vq-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: var(--ink-muted); flex-shrink: 0; }
+.vq-dot.on { background: var(--neg-green); }
+.vq-dot.sfx { background: var(--amber); }
+.vq-dot.pulse { background: var(--brand); box-shadow: 0 0 0 6rpx rgba(50, 53, 184, 0.22); }
+.vq-status-txt { font-size: 21rpx; font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vq-head-acts { display: flex; align-items: center; gap: 8rpx; flex-shrink: 0; }
+.vq-mini-btn { padding: 8rpx 16rpx; border-radius: 999rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); color: var(--ink); font-size: 21rpx; font-weight: 800; }
+.vq-mini-btn.accent { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.vq-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; }
+.vq-btn { height: 64rpx; padding: 0 10rpx; border-radius: 18rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); display: flex; align-items: center; justify-content: center; gap: 6rpx; transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease; }
+.vq-btn.firing { transform: scale(0.95); background: var(--brand); border-color: var(--brand); }
+.vq-btn.firing .vq-lb { color: var(--brand-ink); }
+.vq-em { font-size: 25rpx; flex-shrink: 0; }
+.vq-lb { font-size: 22rpx; font-weight: 800; color: var(--ink); white-space: nowrap; }
 
 .card-surface { background: var(--surface); border: 1rpx solid var(--border-soft); border-radius: 28rpx; padding: 22rpx; margin-bottom: 16rpx; box-shadow: 0 6rpx 18rpx -8rpx rgba(15, 23, 42, 0.08); }
 .feed-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 14rpx; border-bottom: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
@@ -3160,23 +3263,43 @@ function openPoster() {
 .modal-sub { display: block; font-size: 22rpx; color: var(--ink-muted); }
 .modal-close { font-size: 34rpx; color: var(--ink-muted); padding: 6rpx 14rpx; }
 
-.voice-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
-.vt-left { flex: 1; min-width: 0; }
-.timbre-section { margin: 6rpx 0 18rpx; }
+.voice-sheet { display: flex; flex-direction: column; max-height: 84vh; overflow: hidden; }
+.audio-mode-bar { display: flex; gap: 8rpx; padding: 6rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 14rpx; }
+.am-item { flex: 1; height: 64rpx; border-radius: 16rpx; display: flex; align-items: center; justify-content: center; font-size: 22rpx; font-weight: 800; color: var(--ink-muted); }
+.am-item.active { background: var(--brand); color: var(--brand-ink); box-shadow: 0 4rpx 12rpx -4rpx rgba(50, 53, 184, 0.35); }
+.calc-tabs.compact { margin-bottom: 14rpx; }
+.voice-modal-scroll { max-height: 58vh; }
+.voice-sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
+.voice-sec-head.mt20 { margin-top: 22rpx; }
+.voice-sec-title { font-size: 24rpx; font-weight: 900; color: var(--ink); }
+.voice-sec-hint { font-size: 20rpx; font-weight: 600; color: var(--ink-muted); }
 .timbre-scroll { width: 100%; white-space: nowrap; }
-.timbre-row { display: inline-flex; gap: 10rpx; padding-bottom: 4rpx; }
-.timbre-chip { flex-shrink: 0; }
-.voice-list { display: flex; flex-direction: column; gap: 14rpx; }
-.voice-card { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 22rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 3rpx solid var(--border-soft); }
+.timbre-row { display: inline-flex; gap: 10rpx; padding: 2rpx 2rpx 6rpx; }
+.timbre-pill { flex-shrink: 0; padding: 12rpx 22rpx; border-radius: 999rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); color: var(--ink); font-size: 23rpx; font-weight: 800; }
+.timbre-pill.featured { border-color: var(--gold-ring); background: var(--amber-soft); color: var(--amber); }
+.timbre-pill.active { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); box-shadow: 0 4rpx 12rpx -4rpx rgba(50, 53, 184, 0.32); }
+.voice-list { display: flex; flex-direction: column; gap: 12rpx; padding-bottom: 12rpx; }
+.voice-card { display: flex; align-items: center; gap: 16rpx; padding: 18rpx 18rpx; border-radius: 24rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); }
 .voice-card.active { border-color: var(--brand); background: var(--brand-soft); }
-.vp-em { font-size: 44rpx; flex-shrink: 0; }
+.vp-em-box { width: 72rpx; height: 72rpx; border-radius: 20rpx; background: var(--surface); border: 1rpx solid var(--border-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.vp-em { font-size: 40rpx; }
 .vp-mid { flex: 1; min-width: 0; }
 .vp-row { display: flex; align-items: center; gap: 8rpx; flex-wrap: wrap; }
-.vp-name { font-size: 27rpx; font-weight: 900; color: var(--ink); }
-.vp-using { font-size: 19rpx; padding: 3rpx 12rpx; border-radius: 999rpx; background: var(--brand); color: #ffffff; font-weight: 800; }
+.vp-name { font-size: 26rpx; font-weight: 900; color: var(--ink); }
+.vp-using { font-size: 18rpx; padding: 3rpx 12rpx; border-radius: 999rpx; background: var(--brand); color: #ffffff; font-weight: 800; }
 .vp-badge { font-size: 18rpx; padding: 2rpx 10rpx; border-radius: 999rpx; background: var(--surface); color: var(--ink-muted); font-weight: 700; border: 1rpx solid var(--border-soft); }
-.vp-desc { display: block; margin-top: 6rpx; font-size: 21rpx; color: var(--ink-muted); }
-.vp-play-pill { padding: 10rpx 20rpx; border-radius: 999rpx; background: var(--surface); border: 1rpx solid var(--border-soft); font-size: 22rpx; font-weight: 800; color: var(--ink); flex-shrink: 0; box-shadow: 0 2rpx 8rpx -4rpx rgba(15, 23, 42, 0.14); }
+.vp-desc { display: block; margin-top: 6rpx; font-size: 21rpx; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-play-pill { padding: 10rpx 18rpx; border-radius: 999rpx; background: var(--surface); border: 2rpx solid var(--border-soft); font-size: 21rpx; font-weight: 800; color: var(--ink); flex-shrink: 0; }
+.vp-play-pill.playing { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.taunt-rand-banner { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 22rpx; border-radius: 22rpx; background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%); margin-bottom: 14rpx; }
+.trb-title { font-size: 26rpx; font-weight: 900; color: var(--brand-ink); }
+.trb-sub { font-size: 20rpx; font-weight: 700; color: rgba(255, 255, 255, 0.85); }
+.taunt-modal-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12rpx; padding-bottom: 12rpx; }
+.tm-card { padding: 18rpx 16rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 2rpx solid var(--border-soft); display: flex; flex-direction: column; gap: 8rpx; }
+.tm-top { display: flex; align-items: center; gap: 8rpx; }
+.tm-em { font-size: 30rpx; }
+.tm-title { font-size: 24rpx; font-weight: 900; color: var(--ink); }
+.tm-preview { font-size: 20rpx; color: var(--ink-muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .h2h-box { display: flex; gap: 12rpx; padding: 18rpx; border-radius: 22rpx; background: var(--surface-subtle); border: 1rpx solid var(--border-soft); margin-bottom: 20rpx; }
 .h2h-col { flex: 1; text-align: center; }

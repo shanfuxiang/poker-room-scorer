@@ -356,6 +356,17 @@ export function setVoiceTimbre(id) {
   previewVoicePack(voicePackId.value);
 }
 
+export const isSpeaking = ref(false);
+export const previewingPackId = ref('');
+
+export function getTauntPreview(key, packId = null) {
+  const pid = packId || voicePackId.value || 'jianghu';
+  const group = TAUNT_POOLS[key];
+  if (!group) return '';
+  const list = group[pid] || group.jianghu || [];
+  return list[0] || '';
+}
+
 export function previewVoicePack(id) {
   const pack = VOICE_PACKS.find((p) => p.id === id) || VOICE_PACKS[0];
   const sfxMap = { hype: 'fanfare', roast: 'dice', drama: 'fanfare', jianghu: 'score', classic: 'tap' };
@@ -363,7 +374,7 @@ export function previewVoicePack(id) {
   const cursor = sampleCursor[pack.id] || 0;
   const line = pack.samples[cursor % pack.samples.length];
   sampleCursor[pack.id] = (cursor + 1) % pack.samples.length;
-  speakText(line, pack.spd, pack.id, true);
+  speakText(line, pack.spd, pack.id, true, pack.id);
 }
 
 const SFX_MAP = {
@@ -395,6 +406,8 @@ export function playSfx(name = 'tap') {
 let activeVoiceCtx = null;
 
 export function stopSpeech() {
+  isSpeaking.value = false;
+  previewingPackId.value = '';
   if (activeVoiceCtx) {
     try {
       activeVoiceCtx.stop();
@@ -404,7 +417,7 @@ export function stopSpeech() {
   }
 }
 
-export function speakText(text, spdOverride = null, packOverride = null, forcePlay = false) {
+export function speakText(text, spdOverride = null, packOverride = null, forcePlay = false, previewTag = '') {
   if (!forcePlay && (!soundEnabled.value || !ttsEnabled.value)) return;
   const clean = String(text || '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
@@ -418,20 +431,33 @@ export function speakText(text, spdOverride = null, packOverride = null, forcePl
   try {
     const ctx = uni.createInnerAudioContext();
     activeVoiceCtx = ctx;
+    isSpeaking.value = true;
+    previewingPackId.value = previewTag || '';
     ctx.src = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&pack=${encodeURIComponent(pack.id)}${timbre}&spd=${spd}&v=3`;
     ctx.volume = 1;
     ctx.onEnded(() => {
-      if (activeVoiceCtx === ctx) activeVoiceCtx = null;
+      if (activeVoiceCtx === ctx) {
+        activeVoiceCtx = null;
+        isSpeaking.value = false;
+        previewingPackId.value = '';
+      }
       setTimeout(() => {
         try { ctx.destroy(); } catch (_) {}
       }, 260);
     });
     ctx.onError(() => {
-      if (activeVoiceCtx === ctx) activeVoiceCtx = null;
+      if (activeVoiceCtx === ctx) {
+        activeVoiceCtx = null;
+        isSpeaking.value = false;
+        previewingPackId.value = '';
+      }
       try { ctx.destroy(); } catch (_) {}
     });
     ctx.play();
-  } catch (_) {}
+  } catch (_) {
+    isSpeaking.value = false;
+    previewingPackId.value = '';
+  }
 }
 
 export function announceTransfer(fromName, toName, amount, tag = '', meta = null) {
