@@ -335,6 +335,37 @@ function getOnlinePlayerIds(roomCode) {
   return Array.from(ids);
 }
 
+const TAKE_REQUEST_TTL_MS = 30 * 1000;
+const roomTakeRequests = new Map(); // roomCode -> Array<TakeRequest>
+const takeRequestTimers = new Map(); // reqId -> Timeout
+
+function getActiveTakeRequests(roomCode) {
+  const list = roomTakeRequests.get(roomCode);
+  if (!list || list.length === 0) return [];
+  const now = Date.now();
+  const active = list.filter((r) => r && r.expiresAt > now);
+  if (active.length !== list.length) {
+    if (active.length) roomTakeRequests.set(roomCode, active);
+    else roomTakeRequests.delete(roomCode);
+  }
+  return active;
+}
+
+function removeTakeRequest(roomCode, reqId) {
+  const t = takeRequestTimers.get(reqId);
+  if (t) {
+    clearTimeout(t);
+    takeRequestTimers.delete(reqId);
+  }
+  const list = roomTakeRequests.get(roomCode);
+  if (!list || list.length === 0) return null;
+  const idx = list.findIndex((r) => r.id === reqId);
+  if (idx === -1) return null;
+  const [removed] = list.splice(idx, 1);
+  if (list.length === 0) roomTakeRequests.delete(roomCode);
+  return removed;
+}
+
 function buildPublicRoomSnapshot(room) {
   const epoch = room.epoch || 1;
   const scores = computeRoomScores(room);
@@ -395,6 +426,8 @@ function buildPublicRoomSnapshot(room) {
     potEnabled: Boolean(room.potEnabled),
     potBalance: round2(scores[POT_ID] || 0),
     redPositive: room.redPositive !== false,
+    requireTakeApproval: room.requireTakeApproval !== false,
+    takeRequests: getActiveTakeRequests(room.roomCode),
     adFreeUntil: adFreeActive ? adFreeUntil : 0,
     adFreeActive,
     adFreeSponsorId: adFreeActive ? room.adFreeSponsorId || null : null,
@@ -1689,6 +1722,7 @@ app.post('/api/rooms', (req, res) => {
     maxSeats,
     potEnabled: false,
     redPositive: true,
+    requireTakeApproval: true,
     adFreeUntil: 0,
     adFreeSponsorId: null,
     adFreeSponsorName: null,
@@ -1930,6 +1964,23 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
 
   if (!items.length) return res.status(400).json({ error: '给分明细无效' });
 
+  // Enforce take-score approval on single-player non-virtual take transfers when room setting is enabled
+  if (
+    room.requireTakeApproval !== false &&
+    items.length === 1 &&
+    items[0].toId === createdBy &&
+    items[0].fromId !== createdBy &&
+    items[0].fromId !== POT_ID
+  ) {
+    const fromSeat = room.seats.find((s) => s.id === items[0].fromId);
+    if (fromSeat && !fromSeat.isVirtual) {
+      return res.status(403).json({
+        error: '当前房间已开启「拿分需对方同意」，请通过拿分申请等待对方确认',
+        requireTakeApproval: true
+      });
+    }
+  }
+
   const clientTxId = cleanStr(req.body?.clientTxId, 64);
   if (clientTxId) {
     const existing = room.transfers.find((t) => t.clientTxId === clientTxId);
@@ -1973,6 +2024,169 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
   res.status(201).json({ transfer, room: snapshot });
 });
 
+// Create a single-player take-score approval request (30s TTL, target must approve via popup)
+app.post('/api/rooms/:code/take-requests', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = resolveActorId(req, req.body?.actorId || req.body?.toId);
+  const toSeat = room.seats.find((s) => s.id === actorId);
+  if (!toSeat) return res.status(403).json({ error: '请先入座后再发起拿分' });
+
+  const fromId = cleanStr(req.body?.fromId, 64);
+  const fromSeat = room.seats.find((s) => s.id === fromId);
+  if (!fromSeat || fromId === actorId) {
+    return res.status(400).json({ error: '请选择有效的被拿分牌友' });
+  }
+
+  const amount = round2(req.body?.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+    return res.status(400).json({ error: '请输入大于 0 的有效分值' });
+  }
+  const tag = cleanStr(req.body?.tag, 16);
+
+  // If approval is turned off or target is an offline virtual seat, commit directly
+  if (room.requireTakeApproval === false || fromSeat.isVirtual) {
+    const transfer = {
+      id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      createdBy: actorId,
+      epoch: room.epoch || 1,
+      items: [{ fromId, toId: actorId, amount }],
+      tag,
+      createdAt: Date.now()
+    };
+    room.transfers.push(transfer);
+    room.updatedAt = Date.now();
+    scheduleSave();
+    const snapshot = buildPublicRoomSnapshot(room);
+    broadcastToRoom(room.roomCode, { type: 'transfer_added', transfer, room: snapshot });
+    return res.status(201).json({ direct: true, transfer, room: snapshot });
+  }
+
+  const active = getActiveTakeRequests(room.roomCode);
+  if (active.some((r) => r.fromId === fromId && r.toId === actorId)) {
+    return res.status(409).json({
+      error: `你向【${fromSeat.name}】发起的拿分申请还在等待确认，请稍候或先撤回`,
+      room: buildPublicRoomSnapshot(room)
+    });
+  }
+  if (active.filter((r) => r.toId === actorId).length >= 3) {
+    return res.status(429).json({ error: '同时最多发起 3 条待确认拿分申请' });
+  }
+
+  const now = Date.now();
+  const takeReq = {
+    id: 'tr_' + now + '_' + Math.random().toString(36).slice(2, 6),
+    roomCode: room.roomCode,
+    fromId: fromSeat.id,
+    fromName: fromSeat.name,
+    fromAvatar: fromSeat.avatar,
+    toId: toSeat.id,
+    toName: toSeat.name,
+    toAvatar: toSeat.avatar,
+    amount,
+    tag,
+    createdAt: now,
+    expiresAt: now + TAKE_REQUEST_TTL_MS
+  };
+
+  active.push(takeReq);
+  roomTakeRequests.set(room.roomCode, active);
+
+  const timer = setTimeout(() => {
+    const expired = removeTakeRequest(room.roomCode, takeReq.id);
+    if (!expired) return;
+    const liveRoom = rooms.get(room.roomCode);
+    if (!liveRoom) return;
+    broadcastToRoom(room.roomCode, {
+      type: 'take_request_expired',
+      request: expired,
+      room: buildPublicRoomSnapshot(liveRoom)
+    });
+  }, TAKE_REQUEST_TTL_MS + 120);
+  timer.unref();
+  takeRequestTimers.set(takeReq.id, timer);
+
+  const snapshot = buildPublicRoomSnapshot(room);
+  broadcastToRoom(room.roomCode, { type: 'take_request_created', request: takeReq, room: snapshot });
+  res.status(201).json({ request: takeReq, room: snapshot });
+});
+
+// Respond to a pending take-score request: approve / reject (by fromId) or cancel (by toId)
+app.post('/api/rooms/:code/take-requests/:reqId/respond', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = resolveActorId(req, req.body?.actorId);
+  const action = cleanStr(req.body?.action, 16);
+  if (!['approve', 'reject', 'cancel'].includes(action)) {
+    return res.status(400).json({ error: '无效操作' });
+  }
+
+  const reqId = cleanStr(req.params.reqId, 64);
+  const active = getActiveTakeRequests(room.roomCode);
+  const existing = active.find((r) => r.id === reqId);
+  if (!existing) {
+    return res.status(404).json({ error: '该拿分申请已超时或已处理', room: buildPublicRoomSnapshot(room) });
+  }
+
+  if (action === 'cancel') {
+    if (actorId !== existing.toId) {
+      return res.status(403).json({ error: '仅发起人可撤回该拿分申请' });
+    }
+    removeTakeRequest(room.roomCode, reqId);
+    const snapshot = buildPublicRoomSnapshot(room);
+    broadcastToRoom(room.roomCode, {
+      type: 'take_request_resolved',
+      status: 'cancelled',
+      request: existing,
+      room: snapshot
+    });
+    return res.json({ status: 'cancelled', request: existing, room: snapshot });
+  }
+
+  if (actorId !== existing.fromId) {
+    return res.status(403).json({ error: '仅被拿分本人可同意或拒绝该申请' });
+  }
+
+  removeTakeRequest(room.roomCode, reqId);
+
+  if (action === 'reject') {
+    const snapshot = buildPublicRoomSnapshot(room);
+    broadcastToRoom(room.roomCode, {
+      type: 'take_request_resolved',
+      status: 'rejected',
+      request: existing,
+      room: snapshot
+    });
+    return res.json({ status: 'rejected', request: existing, room: snapshot });
+  }
+
+  // Approved: commit transfer attributed to the approving payer (fromId) so normal self-given undo remains consistent
+  const transfer = {
+    id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    createdBy: existing.fromId,
+    requestedBy: existing.toId,
+    epoch: room.epoch || 1,
+    items: [{ fromId: existing.fromId, toId: existing.toId, amount: existing.amount }],
+    tag: existing.tag || '',
+    createdAt: Date.now()
+  };
+
+  room.transfers.push(transfer);
+  room.updatedAt = Date.now();
+  scheduleSave();
+
+  const snapshot = buildPublicRoomSnapshot(room);
+  broadcastToRoom(room.roomCode, {
+    type: 'transfer_added',
+    transfer,
+    approvedRequest: existing,
+    room: snapshot
+  });
+  return res.json({ status: 'approved', transfer, request: existing, room: snapshot });
+});
+
 app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -2005,7 +2219,7 @@ app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   res.json({ room: snapshot, undone: tx });
 });
 
-// Room settings (host can rename/reset/toggle redPositive; any seated player can toggle pot/dealer if host or allow dealer rotation)
+// Room settings (host can rename/reset/toggle redPositive/requireTakeApproval; any seated player can toggle pot/dealer)
 app.patch('/api/rooms/:code/settings', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
@@ -2019,6 +2233,7 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
   if (
     req.body?.name !== undefined ||
     req.body?.redPositive !== undefined ||
+    req.body?.requireTakeApproval !== undefined ||
     req.body?.maxSeats !== undefined ||
     req.body?.transferHostId !== undefined ||
     req.body?.resetEpoch === true
@@ -2048,6 +2263,7 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
     }
   }
   if (typeof req.body?.redPositive === 'boolean') room.redPositive = req.body.redPositive;
+  if (typeof req.body?.requireTakeApproval === 'boolean') room.requireTakeApproval = req.body.requireTakeApproval;
   if (typeof req.body?.potEnabled === 'boolean') room.potEnabled = req.body.potEnabled;
   if (req.body?.dealerId !== undefined) {
     const dId = req.body.dealerId === null ? null : cleanStr(req.body.dealerId, 64);

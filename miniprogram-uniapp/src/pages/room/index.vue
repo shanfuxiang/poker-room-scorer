@@ -76,6 +76,23 @@
       <view v-if="countdownLeft > 0" class="countdown-strip">
         <text>⏱️ 思考倒计时：{{ countdownLeft }} 秒</text>
       </view>
+      <view
+        v-for="req in incomingTakeRequests"
+        :key="'in-' + req.id"
+        class="take-req-strip incoming"
+        @tap="openTakeReqModal(req)"
+      >
+        <text class="tr-strip-txt">🔔 【{{ req.toName }}】申请向你拿 {{ req.amount }} 分（{{ takeReqLeftSec(req) }}s）</text>
+        <text class="tr-strip-cta">去确认 ›</text>
+      </view>
+      <view
+        v-for="req in outgoingTakeRequests"
+        :key="'out-' + req.id"
+        class="take-req-strip outgoing"
+      >
+        <text class="tr-strip-txt">⏳ 等【{{ req.fromName }}】同意拿 {{ req.amount }} 分（{{ takeReqLeftSec(req) }}s）</text>
+        <view class="tr-strip-cancel" @tap="respondTakeRequest(req, 'cancel')">撤回</view>
+      </view>
     </view>
 
     <!-- FLOATING DANMAKU TOAST -->
@@ -670,8 +687,17 @@
             <text>{{ tg }}</text>
           </view>
         </view>
+        <view v-if="needTakeApprovalForTarget" class="take-approval-hint">
+          <text>🔔 已开启拿分确认：发起后将向【{{ giveTarget.name }}】弹窗提醒（30秒内同意即入账）</text>
+        </view>
         <button class="btn-brand" :loading="submitting" @tap="submitSingleGive">
-          {{ giveDirection === 'collect' ? `确认收 ${giveTarget.name} ${giveAmount || 0} 分` : `确认给 ${giveTarget.name} ${giveAmount || 0} 分` }}
+          {{
+            giveDirection === 'collect'
+              ? needTakeApprovalForTarget
+                ? `发起拿分申请（需 ${giveTarget.name} 同意）· ${giveAmount || 0} 分`
+                : `确认收 ${giveTarget.name} ${giveAmount || 0} 分`
+              : `确认给 ${giveTarget.name} ${giveAmount || 0} 分`
+          }}
         </button>
       </view>
     </view>
@@ -927,6 +953,20 @@
           <text class="set-t">开启公池 / 锅底栏</text>
           <switch :checked="room.potEnabled" color="#3235b8" @change="toggleSetting('potEnabled', $event.detail.value)" />
         </view>
+        <view class="setting-row">
+          <view class="set-info">
+            <text class="set-t">拿分需对方弹窗同意</text>
+            <text class="set-s">
+              {{ isHost ? '开启后向牌友拿分需对方 30 秒内确认；熟人统一记分时可关' : `仅房主可切换 · 当前${room.requireTakeApproval !== false ? '已开启' : '已关闭'}` }}
+            </text>
+          </view>
+          <switch
+            :checked="room.requireTakeApproval !== false"
+            :disabled="!isHost"
+            color="#3235b8"
+            @change="toggleSetting('requireTakeApproval', $event.detail.value)"
+          />
+        </view>
         <view class="setting-row" v-if="isHost">
           <text class="set-t">红涨绿跌配色</text>
           <switch :checked="room.redPositive" color="#e03b35" @change="toggleSetting('redPositive', $event.detail.value)" />
@@ -954,7 +994,7 @@
           <button class="btn-soft-brand-full" @tap="addVirtualSeat">+ 添加线下代记座位</button>
           <button class="btn-danger" @tap="confirmResetEpoch">🔄 清零开启新一轮（保留历史总榜）</button>
         </view>
-        <text v-else class="footnote">当前房主：{{ seatName(room.hostId) }}（仅房主可改人数/清零）</text>
+        <text v-else class="footnote">当前房主：{{ seatName(room.hostId) }}（仅房主可改人数/拿分开关/清零）</text>
       </view>
     </view>
 
@@ -990,6 +1030,60 @@
         <image class="qr-img" :src="wxacodeUrl" mode="aspectFit" />
         <text class="qr-code-text" @tap="copyRoomCode">房号：{{ room.roomCode }}（点此复制）</text>
         <button class="btn-brand" open-type="share">直接转发给微信好友 / 群</button>
+      </view>
+    </view>
+
+    <!-- MODAL: INCOMING TAKE-SCORE APPROVAL POPUP (30s COUNTDOWN) -->
+    <view
+      v-if="activeTakeReqModal"
+      class="take-approve-mask"
+      @tap="minimizeTakeReqModal(activeTakeReqModal)"
+    >
+      <view class="take-approve-card" @tap.stop>
+        <view class="ta-head">
+          <view class="ta-badge">🔔 拿分确认申请</view>
+          <view class="ta-timer-pill">⏱️ {{ takeReqLeftSec(activeTakeReqModal) }}s 后自动取消</view>
+        </view>
+
+        <view class="ta-requester">
+          <image class="ta-av" :src="resolveAvatarSrc(activeTakeReqModal.toAvatar)" mode="aspectFill" />
+          <view class="ta-req-info">
+            <text class="ta-req-name">{{ activeTakeReqModal.toName }}</text>
+            <text class="ta-req-sub">申请向你拿取以下分值</text>
+          </view>
+        </view>
+
+        <view class="ta-amount-box">
+          <view class="ta-amount-row">
+            <text class="ta-amount-num">{{ activeTakeReqModal.amount }}</text>
+            <text class="ta-amount-unit">分</text>
+          </view>
+          <view v-if="activeTakeReqModal.tag" class="ta-tag-pill">🏷️ {{ activeTakeReqModal.tag }}</view>
+        </view>
+
+        <view class="ta-progress-track">
+          <view class="ta-progress-fill" :style="{ width: takeReqProgressPct(activeTakeReqModal) + '%' }"></view>
+        </view>
+
+        <text class="ta-desc">点「同意给分」后将立即入账并全桌语音播报</text>
+
+        <view class="ta-btn-row">
+          <button
+            class="ta-btn-reject"
+            :disabled="respondingTakeReq"
+            @tap="respondTakeRequest(activeTakeReqModal, 'reject')"
+          >
+            ✕ 拒绝
+          </button>
+          <button
+            class="ta-btn-approve"
+            :loading="respondingTakeReq"
+            :disabled="respondingTakeReq"
+            @tap="respondTakeRequest(activeTakeReqModal, 'approve')"
+          >
+            ✓ 同意给分
+          </button>
+        </view>
       </view>
     </view>
   </view>
@@ -1093,12 +1187,17 @@ const showQrModal = ref(false);
 const takeoverBanner = ref(null);
 const danmakuToast = ref('');
 const countdownLeft = ref(0);
+const takeReqNow = ref(Date.now());
+const dismissedTakeReqIds = ref([]);
+const respondingTakeReq = ref(false);
 
 let socket = null;
 let countdownTimer = null;
 let takeoverTimer = null;
 let danmakuTimer = null;
+let takeReqTickTimer = null;
 const handledTxIds = new Set();
+const notifiedTakeReqIds = new Set();
 
 const myId = computed(() => authState.playerId);
 const isHost = computed(() => Boolean(room.value && room.value.hostId === myId.value));
@@ -1111,6 +1210,96 @@ const giveAmount = computed(() => Math.round((Number(giveAmountStr.value) || 0) 
 const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === avCategory.value));
 const wxacodeUrl = computed(() =>
   roomCode.value ? `${API_BASE}/api/rooms/${encodeURIComponent(roomCode.value)}/wxacode` : ''
+);
+
+const needTakeApprovalForTarget = computed(() =>
+  Boolean(
+    giveDirection.value === 'collect' &&
+      room.value &&
+      room.value.requireTakeApproval !== false &&
+      giveTarget.value &&
+      !giveTarget.value.isVirtual
+  )
+);
+
+const activeTakeRequests = computed(() =>
+  (room.value?.takeRequests || []).filter((r) => r && Number(r.expiresAt) > takeReqNow.value)
+);
+
+const incomingTakeRequests = computed(() =>
+  activeTakeRequests.value.filter((r) => r.fromId === myId.value)
+);
+
+const outgoingTakeRequests = computed(() =>
+  activeTakeRequests.value.filter((r) => r.toId === myId.value)
+);
+
+const activeTakeReqModal = computed(
+  () => incomingTakeRequests.value.find((r) => !dismissedTakeReqIds.value.includes(r.id)) || null
+);
+
+function takeReqLeftSec(req) {
+  if (!req) return 0;
+  return Math.max(0, Math.ceil((Number(req.expiresAt) - takeReqNow.value) / 1000));
+}
+
+function takeReqProgressPct(req) {
+  if (!req) return 0;
+  const total = Math.max(1000, Number(req.expiresAt) - Number(req.createdAt) || 30000);
+  const left = Math.max(0, Number(req.expiresAt) - takeReqNow.value);
+  return Math.min(100, Math.max(0, Math.round((left / total) * 100)));
+}
+
+function minimizeTakeReqModal(req) {
+  if (!req || !req.id) return;
+  if (!dismissedTakeReqIds.value.includes(req.id)) {
+    dismissedTakeReqIds.value = [...dismissedTakeReqIds.value, req.id];
+  }
+}
+
+function openTakeReqModal(req) {
+  if (!req || !req.id) return;
+  playSfx('tap');
+  dismissedTakeReqIds.value = dismissedTakeReqIds.value.filter((id) => id !== req.id);
+}
+
+watch(
+  () => (room.value?.takeRequests || []).map((r) => r.id).join(','),
+  () => {
+    const raw = room.value?.takeRequests || [];
+    takeReqNow.value = Date.now();
+    if (raw.length > 0 && !takeReqTickTimer) {
+      takeReqTickTimer = setInterval(() => {
+        takeReqNow.value = Date.now();
+        const stillLive = (room.value?.takeRequests || []).some((r) => Number(r.expiresAt) > takeReqNow.value);
+        if (!stillLive && takeReqTickTimer) {
+          clearInterval(takeReqTickTimer);
+          takeReqTickTimer = null;
+        }
+      }, 500);
+    } else if (raw.length === 0 && takeReqTickTimer) {
+      clearInterval(takeReqTickTimer);
+      takeReqTickTimer = null;
+    }
+
+    // Play chime + gentle haptic once for each newly received incoming take request
+    const incoming = raw.filter((r) => r && r.fromId === myId.value && Number(r.expiresAt) > Date.now());
+    for (const req of incoming) {
+      if (!notifiedTakeReqIds.has(req.id)) {
+        notifiedTakeReqIds.add(req.id);
+        playSfx('coin');
+        try {
+          uni.vibrateShort();
+        } catch (_) {}
+      }
+    }
+    // Clean up dismissed ids that are no longer active
+    const liveIdSet = new Set(raw.map((r) => r.id));
+    if (dismissedTakeReqIds.value.some((id) => !liveIdSet.has(id))) {
+      dismissedTakeReqIds.value = dismissedTakeReqIds.value.filter((id) => liveIdSet.has(id));
+    }
+  },
+  { immediate: true }
 );
 
 const scores = computed(() => {
@@ -1349,6 +1538,7 @@ onUnload(() => {
   if (countdownTimer) clearInterval(countdownTimer);
   if (takeoverTimer) clearTimeout(takeoverTimer);
   if (danmakuTimer) clearTimeout(danmakuTimer);
+  if (takeReqTickTimer) clearInterval(takeReqTickTimer);
   uni.setKeepScreenOn({ keepScreenOn: false });
 });
 
@@ -1553,6 +1743,31 @@ function handleWsMessage(msg) {
     } else {
       showDanmaku(`${ev.emoji || '💬'} ${ev.actorName}：${ev.text || ''}`);
       announceTaunt(ev.actorName, ev.text || '', ev.voiceKey || '');
+    }
+  }
+  if (msg.type === 'take_request_created' && msg.request) {
+    const r = msg.request;
+    if (r.fromId === myId.value) {
+      dismissedTakeReqIds.value = dismissedTakeReqIds.value.filter((id) => id !== r.id);
+    } else if (r.toId === myId.value) {
+      showDanmaku(`⏳ 已向【${r.fromName}】发起 ${r.amount} 分拿分申请`);
+    }
+  }
+  if (msg.type === 'take_request_resolved' && msg.request) {
+    const r = msg.request;
+    if (msg.status === 'rejected' && r.toId === myId.value) {
+      showDanmaku(`🙅 【${r.fromName}】拒绝了你的 ${r.amount} 分拿分申请`);
+      uni.showToast({ title: `${r.fromName} 拒绝了拿分申请`, icon: 'none' });
+    } else if (msg.status === 'cancelled' && r.fromId === myId.value) {
+      showDanmaku(`↩️ 【${r.toName}】已撤回 ${r.amount} 分拿分申请`);
+    }
+  }
+  if (msg.type === 'take_request_expired' && msg.request) {
+    const r = msg.request;
+    if (r.toId === myId.value) {
+      showDanmaku(`⌛ 向【${r.fromName}】的 ${r.amount} 分拿分申请已超时取消`);
+    } else if (r.fromId === myId.value) {
+      showDanmaku(`⌛ 【${r.toName}】的 ${r.amount} 分拿分申请已超时取消`);
     }
   }
   if (msg.type === 'tool_result') {
@@ -1921,6 +2136,34 @@ async function submitSingleGive() {
     uni.showToast({ title: '请输入大于 0 的分值', icon: 'none' });
     return;
   }
+
+  // Single-player take-score approval flow when enabled and target is a real player
+  if (needTakeApprovalForTarget.value) {
+    submitting.value = true;
+    try {
+      const targetName = giveTarget.value.name;
+      const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/take-requests`, 'POST', {
+        actorId: myId.value,
+        fromId: giveTarget.value.id,
+        amount: amt,
+        tag: giveTag.value
+      });
+      if (res?.direct && res?.room) {
+        applyIncomingTransfer(res.transfer, res.room);
+      } else if (res?.room) {
+        room.value = res.room;
+        showDanmaku(`⏳ 已向【${targetName}】发送 ${amt} 分拿分申请`);
+        uni.showToast({ title: `已发送申请，等 ${targetName} 确认`, icon: 'none' });
+      }
+      giveTarget.value = null;
+    } catch (err) {
+      uni.showToast({ title: err.message || '发起拿分申请失败', icon: 'none' });
+    } finally {
+      submitting.value = false;
+    }
+    return;
+  }
+
   const fromId = giveDirection.value === 'collect' ? giveTarget.value.id : myId.value;
   const toId = giveDirection.value === 'collect' ? myId.value : giveTarget.value.id;
 
@@ -1942,6 +2185,39 @@ async function submitSingleGive() {
     uni.showToast({ title: err.message || '记分失败', icon: 'none' });
   } finally {
     submitting.value = false;
+  }
+}
+
+async function respondTakeRequest(req, action) {
+  if (!req || !req.id || respondingTakeReq.value) return;
+  playSfx('tap');
+  respondingTakeReq.value = true;
+  try {
+    const res = await apiRequest(
+      `/api/rooms/${encodeURIComponent(roomCode.value)}/take-requests/${encodeURIComponent(req.id)}/respond`,
+      'POST',
+      {
+        actorId: myId.value,
+        action
+      }
+    );
+    if (res?.status === 'approved' && res?.transfer && res?.room) {
+      applyIncomingTransfer(res.transfer, res.room);
+      uni.showToast({ title: '已同意给分', icon: 'success' });
+    } else if (res?.room) {
+      room.value = res.room;
+      if (action === 'reject') uni.showToast({ title: '已拒绝拿分申请', icon: 'none' });
+      else if (action === 'cancel') uni.showToast({ title: '已撤回拿分申请', icon: 'none' });
+    }
+  } catch (err) {
+    uni.showToast({ title: err.message || '处理失败', icon: 'none' });
+    // Refresh room state if expired
+    try {
+      const fresh = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}`);
+      if (fresh?.room) room.value = fresh.room;
+    } catch (_) {}
+  } finally {
+    respondingTakeReq.value = false;
   }
 }
 
@@ -2116,11 +2392,35 @@ function confirmUndo(tx) {
 
 async function repeatTransfer(tx) {
   if (submitting.value) return;
+  const items = tx.items || [];
+  const isSingleTake =
+    items.length === 1 &&
+    items[0].toId === myId.value &&
+    items[0].fromId !== myId.value &&
+    items[0].fromId !== POT_ID;
+  const fromSeat = isSingleTake ? (room.value?.seats || []).find((s) => s.id === items[0].fromId) : null;
+  const needsApproval = isSingleTake && room.value?.requireTakeApproval !== false && fromSeat && !fromSeat.isVirtual;
+
   submitting.value = true;
   try {
+    if (needsApproval) {
+      const res = await apiRequest(`/api/rooms/${encodeURIComponent(roomCode.value)}/take-requests`, 'POST', {
+        actorId: myId.value,
+        fromId: items[0].fromId,
+        amount: items[0].amount,
+        tag: tx.tag || ''
+      });
+      if (res?.direct && res?.room) applyIncomingTransfer(res.transfer, res.room);
+      else if (res?.room) {
+        room.value = res.room;
+        uni.showToast({ title: `已向 ${fromSeat.name} 发送拿分申请`, icon: 'none' });
+      }
+      return;
+    }
+
     const res = await postTransferWithRetry(roomCode.value, {
       createdBy: myId.value,
-      items: tx.items || [],
+      items,
       tag: tx.tag || ''
     });
     if (res.ok && res.data?.room) applyIncomingTransfer(res.data.transfer, res.data.room);
@@ -3435,4 +3735,237 @@ function openPoster() {
 .btn-soft-brand-full { width: 100%; height: 80rpx; line-height: 80rpx; border-radius: 20rpx; background: var(--brand-soft); color: var(--brand); font-size: 27rpx; font-weight: 800; }
 .btn-danger { width: 100%; height: 80rpx; line-height: 80rpx; border-radius: 20rpx; background: var(--pos-red-soft); color: var(--pos-red); font-size: 27rpx; font-weight: 800; }
 .footnote { display: block; margin-top: 16rpx; font-size: 21rpx; color: var(--ink-muted); text-align: center; }
+
+/* TAKE-SCORE APPROVAL STRIPS & POPUP */
+.set-info { flex: 1; min-width: 0; }
+.take-approval-hint {
+  margin-bottom: 16rpx;
+  padding: 12rpx 18rpx;
+  border-radius: 16rpx;
+  background: var(--amber-soft);
+  border: 1rpx solid var(--gold-ring);
+  color: var(--amber);
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.take-req-strip {
+  padding: 12rpx 18rpx;
+  border-radius: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.take-req-strip.incoming {
+  background: linear-gradient(90deg, #fff1f0, #ffe4e6);
+  border: 2rpx solid rgba(224, 59, 53, 0.45);
+  color: #be123c;
+  box-shadow: 0 8rpx 20rpx -8rpx rgba(224, 59, 53, 0.35);
+}
+.take-req-strip.outgoing {
+  background: var(--brand-soft);
+  border: 1rpx solid rgba(50, 53, 184, 0.25);
+  color: var(--brand);
+}
+.tr-strip-txt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tr-strip-cta {
+  flex-shrink: 0;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.tr-strip-cancel {
+  flex-shrink: 0;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  color: var(--ink);
+  font-size: 20rpx;
+  font-weight: 800;
+}
+
+.take-approve-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 165;
+  background: rgba(10, 15, 30, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36rpx;
+}
+.take-approve-card {
+  width: 100%;
+  max-width: 620rpx;
+  border-radius: 36rpx;
+  padding: 30rpx 28rpx 28rpx;
+  background: var(--surface);
+  border: 2rpx solid var(--gold-ring);
+  box-shadow: 0 28rpx 64rpx -16rpx rgba(15, 23, 42, 0.55);
+}
+.ta-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 22rpx;
+}
+.ta-badge {
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  background: var(--pos-red-soft);
+  color: var(--pos-red);
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.ta-timer-pill {
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.ta-requester {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 22rpx;
+  background: var(--surface-subtle);
+  border: 1rpx solid var(--border-soft);
+  margin-bottom: 20rpx;
+}
+.ta-av {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 22rpx;
+  border: 2rpx solid var(--brand);
+  flex-shrink: 0;
+}
+.ta-req-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.ta-req-name {
+  font-size: 30rpx;
+  font-weight: 900;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ta-req-sub {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.ta-amount-box {
+  padding: 26rpx 20rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(180deg, var(--brand-soft) 0%, var(--surface-subtle) 100%);
+  border: 2rpx solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+.ta-amount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
+}
+.ta-amount-num {
+  font-size: 64rpx;
+  font-weight: 900;
+  color: var(--pos-red);
+  line-height: 1;
+}
+.ta-amount-unit {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+.ta-tag-pill {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border-soft);
+  color: var(--brand);
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.ta-progress-track {
+  width: 100%;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: var(--surface-subtle);
+  overflow: hidden;
+  margin-bottom: 14rpx;
+}
+.ta-progress-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, var(--amber), var(--pos-red));
+  transition: width 0.45s linear;
+}
+.ta-desc {
+  display: block;
+  text-align: center;
+  font-size: 21rpx;
+  color: var(--ink-muted);
+  margin-bottom: 24rpx;
+}
+.ta-btn-row {
+  display: flex;
+  gap: 16rpx;
+}
+.ta-btn-reject {
+  flex: 1;
+  height: 88rpx;
+  line-height: 88rpx;
+  margin: 0;
+  border-radius: 24rpx;
+  background: var(--surface-subtle);
+  border: 2rpx solid var(--border-soft);
+  color: var(--ink);
+  font-size: 28rpx;
+  font-weight: 800;
+}
+.ta-btn-reject::after,
+.ta-btn-approve::after {
+  border: none;
+}
+.ta-btn-approve {
+  flex: 1.35;
+  height: 88rpx;
+  line-height: 88rpx;
+  margin: 0;
+  border-radius: 24rpx;
+  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%);
+  color: var(--brand-ink);
+  font-size: 29rpx;
+  font-weight: 900;
+  box-shadow: 0 12rpx 24rpx -10rpx rgba(50, 53, 184, 0.55);
+}
 </style>
