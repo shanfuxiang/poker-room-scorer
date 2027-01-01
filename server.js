@@ -922,11 +922,84 @@ function setActiveApplePreset(id) {
 }
 
 const TTS_PREWARM_SAMPLES = [
+  // Pack preview samples (1st sample of each pack)
   { pack: 'jianghu', voice: 'apple', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
   { pack: 'roast', voice: 'apple', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
   { pack: 'drama', voice: 'apple', text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
   { pack: 'hype', voice: 'apple', text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
-  { pack: 'classic', voice: 'apple', text: '简洁报分模式已开启，清爽播报每一笔得分。' }
+  { pack: 'classic', voice: 'apple', text: '简洁报分模式已开启，清爽播报每一笔得分。' },
+  // Quick taunt: hurry
+  { pack: 'jianghu', voice: 'apple', text: '快点吧，我等到花儿都谢了！' },
+  { pack: 'jianghu', voice: 'apple', text: '别憋大招了，赶紧出牌啦！' },
+  { pack: 'jianghu', voice: 'apple', text: '再不出牌，天都要亮了大哥！' },
+  { pack: 'jianghu', voice: 'apple', text: '手牌都要搓出火星子了，麻溜出！' },
+  { pack: 'roast', voice: 'apple', text: '你是准备把这副牌传给下一代吗？快出！' },
+  { pack: 'roast', voice: 'apple', text: '思考人生呢？牌都要发霉长蘑菇了！' },
+  { pack: 'roast', voice: 'apple', text: '你这出牌速度，乌龟看了都得给你递名片！' },
+  { pack: 'roast', voice: 'apple', text: '等你出完这张牌，我外卖都凉透了！' },
+  { pack: 'drama', voice: 'apple', text: '家人们谁懂啊，等他出张牌我都快退休了！' },
+  { pack: 'drama', voice: 'apple', text: '不是哥们，你是在手搓核弹吗？快点出！' },
+  { pack: 'drama', voice: 'apple', text: '汗流浃背了吧老弟，想半天还是出不来！' },
+  { pack: 'drama', voice: 'apple', text: '我的耐心像电量一样只剩百分之一了！' },
+  { pack: 'hype', voice: 'apple', text: '倒计时警告！请选手果断出牌！' },
+  { pack: 'hype', voice: 'apple', text: '读秒开始！关键抉择刻不容缓！' },
+  { pack: 'hype', voice: 'apple', text: '时间紧迫！冠军从来不拖泥带水！' },
+  { pack: 'classic', voice: 'apple', text: '请快点出牌！' },
+  { pack: 'classic', voice: 'apple', text: '轮到你出牌了，请抓紧！' },
+  // Quick taunt: bomb
+  { pack: 'jianghu', voice: 'apple', text: '都别跑！我手里藏着王炸呢！' },
+  { pack: 'jianghu', voice: 'apple', text: '小心头顶，炸弹随时空投！' },
+  { pack: 'jianghu', voice: 'apple', text: '全员卧倒！前方高能炸弹来袭！' },
+  { pack: 'roast', voice: 'apple', text: '劝你们见好就收，不然一会炸得你们怀疑人生！' },
+  { pack: 'roast', voice: 'apple', text: '准备好买单了吗？炸弹已经架在炮台上了！' },
+  { pack: 'roast', voice: 'apple', text: '谁先动谁先挨炸，不信你试试！' },
+  { pack: 'drama', voice: 'apple', text: '不好意思，手里捏着核武器，全员立正挨打！' },
+  { pack: 'drama', voice: 'apple', text: '给我起飞！这发王炸下去直接清屏！' },
+  { pack: 'drama', voice: 'apple', text: '前方核能警告，心脏不好的先捂耳朵！' },
+  { pack: 'hype', voice: 'apple', text: '高能预警！选手亮出炸弹信号，全场屏息！' },
+  { pack: 'hype', voice: 'apple', text: '王炸蓄力完毕！准备迎接史诗级爆破！' },
+  { pack: 'classic', voice: 'apple', text: '注意，我有炸弹！' },
+  { pack: 'classic', voice: 'apple', text: '小心炸弹预警！' },
+  // Quick taunt: acting
+  { pack: 'jianghu', voice: 'apple', text: '别装深沉了，你手里绝对揣着好牌！' },
+  { pack: 'jianghu', voice: 'apple', text: '奥斯卡欠你一座小金人，赶紧亮底牌吧！' },
+  { pack: 'roast', voice: 'apple', text: '演技太浮夸了哥们，嘴角都快压不住啦！' },
+  { pack: 'roast', voice: 'apple', text: '别演了别演了，全桌就等你甩大牌呢！' },
+  { pack: 'drama', voice: 'apple', text: '家人们快看这个戏精，眉头一皱肯定有炸弹！' },
+  { pack: 'drama', voice: 'apple', text: '不是哥们，你这演技纯纯影帝级别好吧！' },
+  { pack: 'hype', voice: 'apple', text: '心理博弈拉满！对手疑似手握王牌！' },
+  { pack: 'hype', voice: 'apple', text: '暗流涌动！精彩好戏即将揭晓！' },
+  { pack: 'classic', voice: 'apple', text: '别演了，牌肯定很好！' },
+  // Quick taunt: luck
+  { pack: 'jianghu', voice: 'apple', text: '三十年河东三十年河西，这把必须翻盘！' },
+  { pack: 'jianghu', voice: 'apple', text: '风水轮流转，准备看我一把反杀！' },
+  { pack: 'roast', voice: 'apple', text: '刚才笑我的人别急，现在轮到我收租了！' },
+  { pack: 'roast', voice: 'apple', text: '热身结束了，这把直接翻盘打你们脸！' },
+  { pack: 'drama', voice: 'apple', text: '反转来了家人们！这把直接给我翻盘起飞！' },
+  { pack: 'drama', voice: 'apple', text: '锦鲤附体！钮祜禄牌王正式归位！' },
+  { pack: 'hype', voice: 'apple', text: '绝地反击号角吹响！逆转好戏正式上演！' },
+  { pack: 'hype', voice: 'apple', text: '王者觉醒！势必改写记分榜格局！' },
+  { pack: 'classic', voice: 'apple', text: '这把必须翻盘，强势反击！' },
+  // Quick taunt: respect
+  { pack: 'jianghu', voice: 'apple', text: '老板大气！今天全场消费由您买单啦！' },
+  { pack: 'jianghu', voice: 'apple', text: '豪爽痛快！各位快谢谢老板发福利！' },
+  { pack: 'roast', voice: 'apple', text: '谢谢榜一大哥做慈善，老板大气！' },
+  { pack: 'roast', voice: 'apple', text: '老板这格局，今晚奶茶必须加满小料！' },
+  { pack: 'drama', voice: 'apple', text: '哇塞老板大气！尊贵的榜一大哥请受我一拜！' },
+  { pack: 'drama', voice: 'apple', text: '家人们快把老板大气打在公屏上！' },
+  { pack: 'hype', voice: 'apple', text: '豪气冲天！全场起立向老板致敬！' },
+  { pack: 'hype', voice: 'apple', text: '格局拉满！精彩表现赢得满堂彩！' },
+  { pack: 'classic', voice: 'apple', text: '老板大气，感谢支持！' },
+  // Quick taunt: tea
+  { pack: 'jianghu', voice: 'apple', text: '先喝口奶茶压压惊，下把继续干！' },
+  { pack: 'jianghu', voice: 'apple', text: '稳住心态喝口水，好牌都在后头呢！' },
+  { pack: 'roast', voice: 'apple', text: '别上头别上头，赶紧喝口奶茶冷静一下！' },
+  { pack: 'roast', voice: 'apple', text: '输两把而已，喝口冰奶茶降降火吧！' },
+  { pack: 'drama', voice: 'apple', text: '情绪稳定卡皮巴拉上线，先炫口奶茶压压惊！' },
+  { pack: 'drama', voice: 'apple', text: '家人们先别慌，喝口奶茶马上转运！' },
+  { pack: 'hype', voice: 'apple', text: '深呼吸调整节奏，喝口奶茶重整旗鼓！' },
+  { pack: 'hype', voice: 'apple', text: '稳住阵脚，下一回合必将王者归来！' },
+  { pack: 'classic', voice: 'apple', text: '喝口奶茶压压惊，下把加油！' }
 ];
 const ttsAudioCache = new Map();
 const ttsInFlight = new Map();
@@ -1029,7 +1102,7 @@ async function synthesizeBaiduTts(text, spd) {
 }
 
 const TTS_LEVELING_FILTER =
-  'highpass=f=90,dynaudnorm=f=120:g=11:p=0.88:m=10.0:s=10,alimiter=limit=0.92:attack=5:release=50';
+  'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,highpass=f=90,dynaudnorm=f=120:g=11:p=0.88:m=10.0:s=10,alimiter=limit=0.92:attack=5:release=50,apad=pad_dur=0.42';
 
 async function normalizeTtsBuffer(rawBuf) {
   if (!fs.existsSync(FFMPEG_BIN)) return rawBuf;
@@ -1057,6 +1130,7 @@ async function synthesizeSiliconFlowTts(text, speed = 1.06) {
   if (!SILICONFLOW_API_KEY || !SILICONFLOW_VOICE_URI) {
     throw new Error('siliconflow_unconfigured');
   }
+  const safeText = /[。！？!?…]$/.test(text) ? text : `${text}。`;
   const upstream = await fetch('https://api.siliconflow.cn/v1/audio/speech', {
     method: 'POST',
     headers: {
@@ -1066,7 +1140,7 @@ async function synthesizeSiliconFlowTts(text, speed = 1.06) {
     body: JSON.stringify({
       model: 'FunAudioLLM/CosyVoice2-0.5B',
       voice: SILICONFLOW_VOICE_URI,
-      input: text,
+      input: safeText,
       response_format: 'mp3',
       speed: Math.max(0.8, Math.min(1.3, Number(speed) || 1.06))
     }),
@@ -1110,7 +1184,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
       const diskBuf = await fs.promises.readFile(diskPath);
       if (diskBuf && diskBuf.length >= 200) {
         const entry = { buf: diskBuf, engine: `cosyvoice2-disk-cache:${keyPrefix}` };
-        if (ttsAudioCache.size >= 360) {
+        if (ttsAudioCache.size >= 600) {
           const oldestKey = ttsAudioCache.keys().next().value;
           if (oldestKey) ttsAudioCache.delete(oldestKey);
         }
@@ -1143,7 +1217,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
           .catch(() => {});
       } else if (cfg.engineType === 'baidu') {
         const curve = TINGTING_PACK_PITCH[packKey] || TINGTING_PACK_PITCH.drama;
-        const filter = `asetrate=16000*${curve.p},aresample=24000,atempo=${curve.t},equalizer=f=2800:t=q:w=1.6:g=4,highpass=f=180,volume=1.18`;
+        const filter = `asetrate=16000*${curve.p},aresample=24000,atempo=${curve.t},equalizer=f=2800:t=q:w=1.6:g=4,highpass=f=180,volume=1.18,apad=pad_dur=0.35`;
         buf = await synthesizeBaiduWithFilter(raw, cfg.spd || 5, filter);
       } else {
         buf = await synthesizeEdgeTts(raw, cfg);
@@ -1154,7 +1228,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
       buf = await synthesizeBaiduTts(raw, spd);
     }
     const entry = { buf, engine };
-    if (ttsAudioCache.size >= 360) {
+    if (ttsAudioCache.size >= 600) {
       const oldestKey = ttsAudioCache.keys().next().value;
       if (oldestKey) ttsAudioCache.delete(oldestKey);
     }
@@ -1186,9 +1260,27 @@ app.get('/api/tts', async (req, res) => {
     const { buf, engine } = await generateTtsAudio(raw, packId, spd, voiceOverride);
     console.log(`[TTS] pack=${packId} voice=${voiceOverride || 'auto'} engine=${engine} len=${buf.length}`);
     res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-TTS-Engine', engine);
     res.setHeader('Cache-Control', 'no-store');
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+      if (m) {
+        const total = buf.length;
+        const start = m[1] === '' ? Math.max(0, total - Number(m[2])) : Number(m[1]);
+        const end = m[2] === '' ? total - 1 : Math.min(total - 1, Number(m[2]));
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < total) {
+          const chunk = buf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+          res.setHeader('Content-Length', String(chunk.length));
+          res.end(chunk);
+          return;
+        }
+      }
+    }
+    res.setHeader('Content-Length', String(buf.length));
     res.end(buf);
   } catch (err) {
     console.warn('TTS error:', err.message);
@@ -2123,11 +2215,19 @@ server.listen(PORT, HOST, () => {
   if (lanIp) console.log(`  同 Wi-Fi 手机扫码/直连：http://${lanIp}:${PORT}`);
   console.log('');
   setTimeout(async () => {
+    let warmCount = 0;
+    let synthCount = 0;
     for (const item of TTS_PREWARM_SAMPLES) {
       if (shuttingDown) break;
       try {
-        await generateTtsAudio(item.text, item.pack, 5, item.voice || '');
+        const res = await generateTtsAudio(item.text, item.pack, 5, item.voice || '');
+        warmCount += 1;
+        if (res && !String(res.engine || '').includes('cache')) {
+          synthCount += 1;
+          await new Promise((r) => setTimeout(r, 120));
+        }
       } catch (_) {}
     }
-  }, 2000).unref();
+    console.log(`[TTS Prewarm] Ready: ${warmCount}/${TTS_PREWARM_SAMPLES.length} (fresh synth: ${synthCount})`);
+  }, 1500).unref();
 });
