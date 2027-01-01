@@ -59,7 +59,7 @@ export function computePlayerTitles(seats, metrics, transfers, series) {
     } else if (leader && s.id === leader.id && m.score >= 15) {
       result[s.id] = { text: '牌桌收割机', tone: 'amber' };
     } else if (leader && s.id === leader.id && m.score > 0) {
-      result[s.id] = { text: '暂居赌神', tone: 'amber' };
+      result[s.id] = { text: '暂居牌王', tone: 'amber' };
     } else if ((lossStreak[s.id] || 0) >= 3) {
       result[s.id] = { text: '急需转运', tone: 'green' };
     } else if (trailing && s.id === trailing.id && m.score <= -15) {

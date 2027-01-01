@@ -288,8 +288,8 @@ export function launchFullScreenTakeover(type, { title, subtitle, actorName } = 
       <div class="takeover-banner relative z-10 text-center px-6 py-6 rounded-3xl border border-amber-300/60 max-w-[88vw]"
         style="background: linear-gradient(155deg, rgba(180,83,9,0.92), rgba(28,18,6,0.95)); box-shadow: 0 24px 64px rgba(245,158,11,0.48)">
         <div class="text-6xl mb-2 drop-shadow-lg">👑💰</div>
-        <div class="text-2xl sm:text-3xl font-black tracking-wide text-amber-200 drop-shadow">${esc(title || '赌神降临 · 满屏金币雨！')}</div>
-        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '财神附体，把把收米挡不住！')}</div>
+        <div class="text-2xl sm:text-3xl font-black tracking-wide text-amber-200 drop-shadow">${esc(title || '牌王降临 · 满屏金币雨！')}</div>
+        <div class="text-sm font-bold text-white/95 mt-1.5">${esc(subtitle || '欧气附体，把把涨分挡不住！')}</div>
         <div class="text-[11px] text-amber-100/60 mt-3">${esc(byline)}</div>
       </div>
     `;

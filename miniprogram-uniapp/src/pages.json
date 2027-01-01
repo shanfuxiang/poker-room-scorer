@@ -1,0 +1,38 @@
+{
+  "pages": [
+    {
+      "path": "pages/lobby/index",
+      "style": {
+        "navigationBarTitleText": "牌桌记分宝",
+        "navigationBarBackgroundColor": "#0f172a",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#0b1120"
+      }
+    },
+    {
+      "path": "pages/room/index",
+      "style": {
+        "navigationBarTitleText": "多人记分牌桌",
+        "navigationBarBackgroundColor": "#0f172a",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#0b1120",
+        "enablePullDownRefresh": false
+      }
+    },
+    {
+      "path": "pages/poster/index",
+      "style": {
+        "navigationBarTitleText": "牌局战报海报",
+        "navigationBarBackgroundColor": "#0f172a",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#0b1120"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "牌桌记分宝",
+    "navigationBarBackgroundColor": "#0f172a",
+    "backgroundColor": "#0b1120"
+  }
+}

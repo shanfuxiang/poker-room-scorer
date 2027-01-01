@@ -4,6 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
@@ -15,10 +16,81 @@ const dataDir = path.join(__dirname, 'data');
 const dataFile = path.join(dataDir, 'rooms.json');
 const profilesFile = path.join(dataDir, 'profiles.json');
 const avatarsDir = path.join(dataDir, 'avatars');
+const authSecretFile = path.join(dataDir, '.auth_secret');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const POT_ID = '__POT__';
+
+const WECHAT_APPID = String(process.env.WECHAT_APPID || '').trim();
+const WECHAT_SECRET = String(process.env.WECHAT_SECRET || '').trim();
+const WECHAT_PAY_ENABLED = process.env.WECHAT_PAY_ENABLED === 'true';
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || 'https://poker.shangmaihulian.cn').replace(/\/+$/, '');
+
+const PRICING = {
+  roomAdFreeFen: 190,
+  roomAdFreeLabel: '¥1.9 / 单晚全桌免广告',
+  vipMonthFen: 990,
+  vipMonthLabel: '¥9.9 / 月卡VIP',
+  vipLifetimeFen: 2990,
+  vipLifetimeLabel: '¥29.9 / 永久VIP'
+};
+
+function loadOrCreateAuthSecret() {
+  if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.trim().length >= 16) {
+    return process.env.AUTH_SECRET.trim();
+  }
+  try {
+    if (fs.existsSync(authSecretFile)) {
+      const saved = fs.readFileSync(authSecretFile, 'utf8').trim();
+      if (saved.length >= 16) return saved;
+    }
+    fs.mkdirSync(dataDir, { recursive: true });
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(authSecretFile, fresh, { mode: 0o600 });
+    return fresh;
+  } catch (_) {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const AUTH_SECRET = loadOrCreateAuthSecret();
+
+function signAuthToken(playerId, ttlMs = 30 * 24 * 3600 * 1000) {
+  const payload = { pid: playerId, iat: Date.now(), exp: Date.now() + ttlMs };
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  if (sig.length !== expected.length) return null;
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!payload?.pid || (payload.exp && Date.now() > payload.exp)) return null;
+    return String(payload.pid);
+  } catch (_) {
+    return null;
+  }
+}
+
+function getAuthedPlayerId(req) {
+  const auth = String(req.headers.authorization || '').trim();
+  if (!auth.toLowerCase().startsWith('bearer ')) return null;
+  return verifyAuthToken(auth.slice(7).trim());
+}
+
+function resolveActorId(req, explicitId) {
+  const authed = getAuthedPlayerId(req);
+  if (authed) return authed;
+  return cleanStr(explicitId, 64);
+}
 
 // ============================================================
 // PERSISTENT ROOM & PROFILE STORES (data/rooms.json, data/profiles.json)
@@ -109,18 +181,87 @@ function scheduleSaveProfiles() {
   profileSaveTimer = setTimeout(persistProfilesNow, 250);
 }
 
-function upsertProfile(id, name, avatar) {
+function normalizeEntitlements(raw) {
+  const now = Date.now();
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const vipLifetime = Boolean(src.vipLifetime);
+  const vipUntil = Number(src.vipUntil) || 0;
+  const rewardUnlocks = {};
+  if (src.rewardUnlocks && typeof src.rewardUnlocks === 'object') {
+    for (const [k, exp] of Object.entries(src.rewardUnlocks)) {
+      const n = Number(exp) || 0;
+      if (n > now) rewardUnlocks[k] = n;
+    }
+  }
+  const isVip = vipLifetime || vipUntil > now;
+  return {
+    vipLifetime,
+    vipUntil: vipUntil > now ? vipUntil : 0,
+    isVip,
+    rewardUnlocks
+  };
+}
+
+function upsertProfile(id, name, avatar, extra = {}) {
   if (!id) return null;
-  const prev = profiles.get(id) || { id, name: '', avatar: 'bunny' };
+  const prev = profiles.get(id) || { id, name: '', avatar: 'meme_panda_rich', recentRoomCodes: [], entitlements: {} };
   const next = {
+    ...prev,
     id,
     name: name !== undefined ? cleanStr(name, 16, prev.name) : prev.name,
     avatar: avatar !== undefined ? cleanStr(avatar, 80, prev.avatar) : prev.avatar,
+    recentRoomCodes: Array.isArray(extra.recentRoomCodes)
+      ? extra.recentRoomCodes.slice(0, 12)
+      : Array.isArray(prev.recentRoomCodes)
+        ? prev.recentRoomCodes.slice(0, 12)
+        : [],
+    entitlements: extra.entitlements ? normalizeEntitlements(extra.entitlements) : normalizeEntitlements(prev.entitlements),
     updatedAt: Date.now()
   };
   profiles.set(id, next);
   scheduleSaveProfiles();
   return next;
+}
+
+function recordRecentRoom(playerId, roomCode) {
+  if (!playerId || !roomCode) return;
+  const prev = profiles.get(playerId) || { id: playerId, name: '', avatar: 'meme_panda_rich', recentRoomCodes: [], entitlements: {} };
+  const list = [roomCode, ...(Array.isArray(prev.recentRoomCodes) ? prev.recentRoomCodes : []).filter((c) => c !== roomCode)].slice(0, 12);
+  upsertProfile(playerId, undefined, undefined, { recentRoomCodes: list });
+}
+
+function buildRecentRoomsSummary(playerId) {
+  if (!playerId) return [];
+  const profile = profiles.get(playerId);
+  const codeSet = new Set(Array.isArray(profile?.recentRoomCodes) ? profile.recentRoomCodes : []);
+  // Also discover rooms where playerId is seated (seamless migration for existing accounts)
+  for (const r of rooms.values()) {
+    if (Array.isArray(r.seats) && r.seats.some((s) => s.id === playerId)) {
+      codeSet.add(r.roomCode);
+    }
+  }
+  const now = Date.now();
+  const list = [];
+  for (const code of codeSet) {
+    const r = rooms.get(code);
+    if (!r) continue;
+    const scores = computeRoomScores(r);
+    const epoch = r.epoch || 1;
+    const txCount = (r.transfers || []).filter((t) => (t.epoch || 1) === epoch).length;
+    list.push({
+      roomCode: r.roomCode,
+      name: r.name,
+      maxSeats: Math.max(r.seats.length, Math.min(8, Math.max(2, Number(r.maxSeats) || 4))),
+      seatCount: r.seats.length,
+      epoch,
+      txCount,
+      myScore: round2(scores[playerId] || 0),
+      isHost: r.hostId === playerId,
+      adFreeActive: (Number(r.adFreeUntil) || 0) > now,
+      updatedAt: r.updatedAt || r.createdAt || 0
+    });
+  }
+  return list.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10);
 }
 
 loadRoomsFromDisk();
@@ -241,6 +382,9 @@ function buildPublicRoomSnapshot(room) {
     }
   }
 
+  const adFreeUntil = Number(room.adFreeUntil) || 0;
+  const adFreeActive = adFreeUntil > Date.now();
+
   return {
     roomCode: room.roomCode,
     name: room.name,
@@ -250,6 +394,10 @@ function buildPublicRoomSnapshot(room) {
     potEnabled: Boolean(room.potEnabled),
     potBalance: round2(scores[POT_ID] || 0),
     redPositive: room.redPositive !== false,
+    adFreeUntil: adFreeActive ? adFreeUntil : 0,
+    adFreeActive,
+    adFreeSponsorId: adFreeActive ? room.adFreeSponsorId || null : null,
+    adFreeSponsorName: adFreeActive ? room.adFreeSponsorName || null : null,
     epoch,
     epochHistory,
     createdAt: room.createdAt,
@@ -274,19 +422,55 @@ function broadcastToRoom(roomCode, payload) {
 }
 
 // ============================================================
+// WECHAT MINI PROGRAM API HELPERS (jscode2session + getwxacodeunlimit)
+// ============================================================
+let wxAccessTokenCache = { token: '', expiresAt: 0 };
+const wxacodePngCache = new Map();
+
+async function getWechatAccessToken() {
+  if (!WECHAT_APPID || !WECHAT_SECRET) return null;
+  if (wxAccessTokenCache.token && Date.now() < wxAccessTokenCache.expiresAt - 60000) {
+    return wxAccessTokenCache.token;
+  }
+  const url = `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(WECHAT_APPID)}&secret=${encodeURIComponent(WECHAT_SECRET)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const data = await res.json();
+  if (!data?.access_token) {
+    throw new Error(data?.errmsg || 'wx_access_token_failed');
+  }
+  wxAccessTokenCache = {
+    token: data.access_token,
+    expiresAt: Date.now() + Math.max(600, Number(data.expires_in) || 7200) * 1000
+  };
+  return wxAccessTokenCache.token;
+}
+
+// ============================================================
 // EXPRESS APP & ROUTES
 // ============================================================
 const app = express();
 app.disable('x-powered-by');
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
   next();
 });
 app.use(express.json({ limit: '300kb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, roomsCount: rooms.size, profilesCount: profiles.size });
+  res.json({
+    ok: true,
+    roomsCount: rooms.size,
+    profilesCount: profiles.size,
+    wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
+    wechatPayEnabled: WECHAT_PAY_ENABLED
+  });
 });
 
 app.get('/api/server-info', (_req, res) => {
@@ -294,8 +478,268 @@ app.get('/api/server-info', (_req, res) => {
   res.json({
     port: PORT,
     lanIp,
-    lanOrigin: lanIp ? `http://${lanIp}:${PORT}` : null
+    lanOrigin: lanIp ? `http://${lanIp}:${PORT}` : null,
+    publicOrigin: PUBLIC_BASE_URL,
+    wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
+    pricing: PRICING
   });
+});
+
+// ============================================================
+// WECHAT MINI PROGRAM AUTH (wx.login) & ACCOUNT ISOLATION
+// ============================================================
+app.post('/api/auth/wx-login', async (req, res) => {
+  const code = cleanStr(req.body?.code, 128);
+  const deviceId = cleanStr(req.body?.deviceId, 80);
+  const reqName = req.body?.name !== undefined ? cleanStr(req.body.name, 16) : undefined;
+  const reqAvatar = req.body?.avatar !== undefined ? cleanStr(req.body.avatar, 80) : undefined;
+
+  let playerId = '';
+  let mode = 'dev';
+
+  if (WECHAT_APPID && WECHAT_SECRET && code && !code.startsWith('dev_')) {
+    try {
+      const url = `https://api.weixin.qq.com/sns/jscode2session?appid=${encodeURIComponent(WECHAT_APPID)}&secret=${encodeURIComponent(WECHAT_SECRET)}&js_code=${encodeURIComponent(code)}&grant_type=authorization_code`;
+      const wxRes = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const wxData = await wxRes.json();
+      if (wxData?.openid) {
+        const digest = crypto.createHash('sha256').update(`wx:${WECHAT_APPID}:${wxData.openid}`).digest('hex').slice(0, 16);
+        playerId = `wx_${digest}`;
+        mode = 'wechat';
+      } else {
+        console.warn('wx jscode2session error:', wxData?.errcode, wxData?.errmsg);
+        return res.status(401).json({ error: `微信登录校验失败(${wxData?.errcode || 'unknown'})` });
+      }
+    } catch (err) {
+      console.error('wx jscode2session exception:', err.message);
+      return res.status(502).json({ error: '连接微信登录服务超时，请稍后重试' });
+    }
+  } else {
+    const seed = deviceId || code || crypto.randomBytes(12).toString('hex');
+    if (seed.startsWith('mp_') || seed.startsWith('wx_')) {
+      playerId = seed.slice(0, 32);
+    } else {
+      const digest = crypto.createHash('sha256').update(`dev:${seed}`).digest('hex').slice(0, 16);
+      playerId = `mp_${digest}`;
+    }
+    mode = 'dev';
+  }
+
+  const prev = profiles.get(playerId);
+  const profile = upsertProfile(
+    playerId,
+    prev?.name || reqName || undefined,
+    prev?.avatar || reqAvatar || 'meme_panda_rich'
+  );
+  const token = signAuthToken(playerId);
+  const recentRooms = buildRecentRoomsSummary(playerId);
+
+  res.json({
+    ok: true,
+    mode,
+    wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
+    wechatPayEnabled: WECHAT_PAY_ENABLED,
+    token,
+    playerId,
+    profile,
+    recentRooms,
+    entitlements: normalizeEntitlements(profile?.entitlements),
+    pricing: PRICING
+  });
+});
+
+app.get('/api/me', (req, res) => {
+  const playerId = resolveActorId(req, req.query.playerId);
+  if (!playerId) return res.status(401).json({ error: '未登录或缺少玩家标识' });
+  const profile = profiles.get(playerId) || upsertProfile(playerId, '', 'meme_panda_rich');
+  res.json({
+    ok: true,
+    playerId,
+    profile,
+    recentRooms: buildRecentRoomsSummary(playerId),
+    entitlements: normalizeEntitlements(profile?.entitlements),
+    wechatConfigured: Boolean(WECHAT_APPID && WECHAT_SECRET),
+    wechatPayEnabled: WECHAT_PAY_ENABLED,
+    pricing: PRICING
+  });
+});
+
+// Traffic Master Rewarded Video Ad Unlock (6 hours per feature)
+const REWARD_FEATURES = new Set(['voice_packs', 'takeover', 'hd_poster', 'avatars', 'all']);
+app.post('/api/entitlements/reward-unlock', (req, res) => {
+  const playerId = resolveActorId(req, req.body?.playerId);
+  if (!playerId) return res.status(401).json({ error: '请先登录后再解锁' });
+
+  const feature = cleanStr(req.body?.feature, 32, 'all');
+  if (!REWARD_FEATURES.has(feature)) {
+    return res.status(400).json({ error: '不支持的权益项' });
+  }
+
+  const prev = profiles.get(playerId) || upsertProfile(playerId, '', 'meme_panda_rich');
+  const ent = normalizeEntitlements(prev.entitlements);
+  const durationMs = 6 * 3600 * 1000;
+  const expiresAt = Date.now() + durationMs;
+  ent.rewardUnlocks[feature] = Math.max(Number(ent.rewardUnlocks[feature]) || 0, expiresAt);
+
+  const saved = upsertProfile(playerId, undefined, undefined, { entitlements: ent });
+  res.json({
+    ok: true,
+    feature,
+    expiresAt: ent.rewardUnlocks[feature],
+    entitlements: normalizeEntitlements(saved.entitlements)
+  });
+});
+
+// Personal VIP activation (9.9元/月 or 29.9元永久; preview mode active until WeChat Pay merchant is linked)
+app.post('/api/entitlements/vip-activate', (req, res) => {
+  const playerId = resolveActorId(req, req.body?.playerId);
+  if (!playerId) return res.status(401).json({ error: '请先登录后再开通' });
+
+  const plan = cleanStr(req.body?.plan, 24);
+  if (plan !== 'month' && plan !== 'lifetime') {
+    return res.status(400).json({ error: '请选择月卡或永久 VIP 方案' });
+  }
+  const mode = cleanStr(req.body?.mode, 16, 'preview');
+  if (WECHAT_PAY_ENABLED && mode !== 'order') {
+    return res.status(402).json({ error: '请通过微信支付完成订单后自动开通' });
+  }
+
+  const prev = profiles.get(playerId) || upsertProfile(playerId, '', 'meme_panda_rich');
+  const ent = normalizeEntitlements(prev.entitlements);
+  const now = Date.now();
+  if (plan === 'lifetime') {
+    ent.vipLifetime = true;
+  } else {
+    ent.vipUntil = Math.max(ent.vipUntil || now, now) + 30 * 24 * 3600 * 1000;
+  }
+
+  const saved = upsertProfile(playerId, undefined, undefined, { entitlements: ent });
+  res.json({
+    ok: true,
+    plan,
+    mode: WECHAT_PAY_ENABLED ? 'order' : 'preview',
+    entitlements: normalizeEntitlements(saved.entitlements)
+  });
+});
+
+// Room-level 1.9元 Single-Night Whole-Table Ad-Free Pass
+app.post('/api/rooms/:code/ad-free', (req, res) => {
+  const room = rooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const actorId = resolveActorId(req, req.body?.actorId);
+  const actor = room.seats.find((s) => s.id === actorId);
+  if (!actor) return res.status(403).json({ error: '请先入座后再开启全桌免广告' });
+
+  const profile = profiles.get(actorId);
+  const ent = normalizeEntitlements(profile?.entitlements);
+  const mode = cleanStr(req.body?.mode, 16, ent.isVip ? 'vip' : 'preview');
+
+  if (WECHAT_PAY_ENABLED && mode !== 'order' && !ent.isVip) {
+    return res.status(402).json({ error: '请通过微信支付完成 1.9 元单晚全桌免广告卡订单' });
+  }
+
+  const now = Date.now();
+  const twelveHours = 12 * 3600 * 1000;
+  room.adFreeUntil = Math.min(now + 24 * 3600 * 1000, Math.max(Number(room.adFreeUntil) || now, now) + twelveHours);
+  room.adFreeSponsorId = actor.id;
+  room.adFreeSponsorName = actor.name;
+  room.updatedAt = now;
+  scheduleSave();
+
+  const snapshot = buildPublicRoomSnapshot(room);
+  broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
+  broadcastToRoom(room.roomCode, {
+    type: 'table_interact',
+    event: {
+      id: 'ev_adfree_' + now,
+      kind: 'takeover',
+      propType: 'ad_free',
+      takeoverType: 'gold_rain',
+      voiceKey: '',
+      sfx: 'jackpot_rain',
+      combo: 1,
+      actorId: actor.id,
+      actorName: actor.name,
+      actorAvatar: actor.avatar,
+      targetId: null,
+      targetName: null,
+      emoji: '👑',
+      text: `${actor.name} 豪气赞助本场全桌免广告！`,
+      ts: now
+    }
+  });
+
+  res.json({
+    ok: true,
+    mode: ent.isVip ? 'vip' : WECHAT_PAY_ENABLED ? 'order' : 'preview',
+    adFreeUntil: room.adFreeUntil,
+    room: snapshot
+  });
+});
+
+// Mini Program Unlimited QR Code (official wxacode when configured, crisp QR PNG fallback in dev)
+app.get('/api/rooms/:code/wxacode', async (req, res) => {
+  const code = String(req.params.code || '').trim();
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ error: '未找到该房间' });
+
+  const cacheKey = `${WECHAT_APPID ? 'wx' : 'qr'}:${code}`;
+  const cached = wxacodePngCache.get(cacheKey);
+  if (cached) {
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(cached);
+  }
+
+  try {
+    let pngBuf = null;
+    if (WECHAT_APPID && WECHAT_SECRET) {
+      try {
+        const accessToken = await getWechatAccessToken();
+        const wxRes = await fetch(
+          `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(accessToken)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              scene: `c=${code}`,
+              page: 'pages/room/index',
+              check_path: false,
+              env_version: process.env.WECHAT_ENV_VERSION || 'release',
+              width: 320
+            }),
+            signal: AbortSignal.timeout(8000)
+          }
+        );
+        const contentType = String(wxRes.headers.get('content-type') || '');
+        if (contentType.includes('image')) {
+          pngBuf = Buffer.from(await wxRes.arrayBuffer());
+        }
+      } catch (err) {
+        console.warn('wxacode fallback to standard QR:', err.message);
+      }
+    }
+
+    if (!pngBuf) {
+      const shareUrl = `${PUBLIC_BASE_URL}/?room=${encodeURIComponent(code)}`;
+      pngBuf = await QRCode.toBuffer(shareUrl, {
+        type: 'png',
+        margin: 2,
+        width: 320,
+        color: { dark: '#171c2b', light: '#ffffff' }
+      });
+    }
+
+    if (wxacodePngCache.size >= 100) wxacodePngCache.clear();
+    wxacodePngCache.set(cacheKey, pngBuf);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(pngBuf);
+  } catch (err) {
+    console.error('wxacode error:', err.message);
+    res.status(500).json({ error: '生成房间码失败' });
+  }
 });
 
 // Upload custom avatar (cropped JPEG/PNG/WebP dataUrl -> saved to data/avatars/)
@@ -341,7 +785,8 @@ app.get('/api/profiles/:playerId', (req, res) => {
 });
 
 app.put('/api/profiles/:playerId', (req, res) => {
-  const id = cleanStr(req.params.playerId, 64);
+  const authed = getAuthedPlayerId(req);
+  const id = authed || cleanStr(req.params.playerId, 64);
   if (!id) return res.status(400).json({ error: 'invalid_id' });
   const saved = upsertProfile(id, req.body?.name, req.body?.avatar);
   res.json({ profile: saved });
@@ -373,11 +818,11 @@ app.get('/api/qr', async (req, res) => {
 
 // Create a new room
 app.post('/api/rooms', (req, res) => {
-  const playerId = cleanStr(req.body?.playerId, 64);
+  const playerId = resolveActorId(req, req.body?.playerId);
   if (!playerId) return res.status(400).json({ error: '缺少玩家标识' });
 
   const name = cleanStr(req.body?.playerName, 16, '房主');
-  const avatar = cleanStr(req.body?.avatar, 80, 'bunny');
+  const avatar = cleanStr(req.body?.avatar, 80, 'meme_panda_rich');
   const maxSeats = Math.min(8, Math.max(2, Math.round(Number(req.body?.maxSeats) || 4)));
   upsertProfile(playerId, name, avatar);
   const roomCode = genRoomCode();
@@ -391,6 +836,9 @@ app.post('/api/rooms', (req, res) => {
     maxSeats,
     potEnabled: false,
     redPositive: true,
+    adFreeUntil: 0,
+    adFreeSponsorId: null,
+    adFreeSponsorName: null,
     epoch: 1,
     createdAt: now,
     updatedAt: now,
@@ -399,6 +847,7 @@ app.post('/api/rooms', (req, res) => {
   };
 
   rooms.set(roomCode, room);
+  recordRecentRoom(playerId, roomCode);
   scheduleSave();
   res.status(201).json({ room: buildPublicRoomSnapshot(room) });
 });
@@ -413,7 +862,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const playerId = cleanStr(req.body?.playerId, 64);
+  const playerId = resolveActorId(req, req.body?.playerId);
   if (!playerId) return res.status(400).json({ error: '缺少玩家标识' });
 
   const existing = room.seats.find((s) => s.id === playerId);
@@ -459,6 +908,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
       scheduleSave();
     }
   }
+  recordRecentRoom(playerId, room.roomCode);
 
   const snapshot = buildPublicRoomSnapshot(room);
   broadcastToRoom(room.roomCode, { type: 'room_state', room: snapshot });
@@ -469,7 +919,7 @@ app.post('/api/rooms/:code/seats', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可添加线下代记座位' });
   const cap = Math.min(8, Math.max(2, Number(room.maxSeats) || 4));
   if (room.seats.length >= cap) return res.status(400).json({ error: `当前 ${cap} 人桌已坐满，请先在设置里扩容人数` });
@@ -495,7 +945,7 @@ app.patch('/api/rooms/:code/seats/reorder', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可调整围坐顺序' });
 
   const order = Array.isArray(req.body?.order) ? req.body.order.map((x) => String(x)) : [];
@@ -526,7 +976,7 @@ app.patch('/api/rooms/:code/seats/:seatId', (req, res) => {
   const seat = room.seats.find((s) => s.id === req.params.seatId);
   if (!seat) return res.status(404).json({ error: '座位不存在' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   const canEdit = actorId === seat.id || (actorId === room.hostId && seat.isVirtual);
   if (!canEdit) return res.status(403).json({ error: '无权修改该玩家资料' });
 
@@ -553,7 +1003,7 @@ app.delete('/api/rooms/:code/seats/:seatId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.query.actorId || req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.query.actorId || req.body?.actorId);
   if (actorId !== room.hostId) return res.status(403).json({ error: '仅房主可移出座位' });
 
   const seat = room.seats.find((s) => s.id === req.params.seatId);
@@ -580,7 +1030,7 @@ app.post('/api/rooms/:code/transfers', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const createdBy = cleanStr(req.body?.createdBy, 64);
+  const createdBy = resolveActorId(req, req.body?.createdBy);
   if (!room.seats.some((s) => s.id === createdBy)) {
     return res.status(403).json({ error: '请先入座后再记分' });
   }
@@ -655,7 +1105,7 @@ app.delete('/api/rooms/:code/transfers/:txId', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.query.actorId || req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.query.actorId || req.body?.actorId);
   const idx = room.transfers.findIndex((t) => t.id === req.params.txId);
   if (idx === -1) return res.status(404).json({ error: '记录不存在或已撤回' });
 
@@ -688,7 +1138,7 @@ app.patch('/api/rooms/:code/settings', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   if (!room.seats.some((s) => s.id === actorId)) {
     return res.status(403).json({ error: '请先入座' });
   }
@@ -754,7 +1204,7 @@ app.post('/api/rooms/:code/interact', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   const actor = room.seats.find((s) => s.id === actorId);
   if (!actor) return res.status(403).json({ error: '请先入座' });
 
@@ -826,7 +1276,7 @@ app.post('/api/rooms/:code/tool', (req, res) => {
   const room = rooms.get(String(req.params.code || '').trim());
   if (!room) return res.status(404).json({ error: '未找到该房间' });
 
-  const actorId = cleanStr(req.body?.actorId, 64);
+  const actorId = resolveActorId(req, req.body?.actorId);
   const actor = room.seats.find((s) => s.id === actorId);
   if (!actor) return res.status(403).json({ error: '请先入座' });
 

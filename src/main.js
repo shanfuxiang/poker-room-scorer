@@ -930,7 +930,7 @@ function renderToolResultCard(msg) {
           <div class="text-xl font-extrabold">${escapeHtml(msg.winnerName)}</div>
         </div>
         <div class="text-xs font-bold" style="color: var(--ink)">${escapeHtml(outcome.statement)}</div>
-        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · ${outcome.kind === 'order' ? '气势拿出来！' : '愿赌服输哦！'}</div>
+        <div class="text-xs" style="color: var(--ink-muted)">由 ${escapeHtml(msg.actorName)} 发起 · ${outcome.kind === 'order' ? '气势拿出来！' : '愿玩服输哦！'}</div>
       </div>
     `;
   }
@@ -1741,7 +1741,7 @@ function bindAvatarGallery(container, { prefix = 'av', onCategory, onPick, onRan
 }
 
 const FUN_NICKNAMES = [
-  '摸鱼赌神', '炸弹专业户', '稳如卡皮巴拉', '牌桌显眼包',
+  '摸鱼牌王', '炸弹专业户', '稳如卡皮巴拉', '牌桌显眼包',
   '今晚买单王', '清场小能手', '天选大地主', '顺子收割机',
   '牌桌慈善家', '绝地翻盘王', '顺风局战神', '发牌姬本姬',
   '偷塔老六', '欧气爆棚哥', '淡定水豚君', '王炸收藏家'
@@ -3401,7 +3401,7 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
                   <span>${!soundOn ? '🔇' : ttsOn ? '🔊' : '🔔'}</span>
                   <span>${!soundOn ? '声音总开关已关闭' : ttsOn ? '语音 + 拟真音效全开' : '仅拟真音效（静音念字）'}</span>
                 </div>
-                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">${!soundOn ? '点击开启或任选下方语音包，立即发声' : ttsOn ? '给分、抽庄、转盘、嘴炮均会同步播报' : '保留筹码、骰子、炸弹等音效，不念人声'}</div>
+                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">${!soundOn ? '点击开启或任选下方语音包，立即发声' : ttsOn ? '给分、抽庄、转盘、嘴炮均会同步播报' : '保留积分、骰子、炸弹等音效，不念人声'}</div>
               </div>
               <button id="btn-sheet-sound-toggle" type="button" role="switch" aria-checked="${soundOn}" class="shrink-0">
                 <span class="switch-track ${soundOn ? 'on' : ''}">
@@ -3415,7 +3415,7 @@ function openVoiceAndInteractSheet(initialTab = 'taunt') {
                   <span>🗣️</span>
                   <span>语音播报念字</span>
                 </div>
-                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">关闭后安静打牌，仅保留清脆筹码与道具音效</div>
+                <div class="text-[11px] mt-0.5" style="color: var(--ink-muted)">关闭后安静打牌，仅保留清脆积分与道具音效</div>
               </div>
               <button id="btn-sheet-tts-toggle" type="button" role="switch" aria-checked="${soundOn && ttsOn}" class="shrink-0">
                 <span class="switch-track ${soundOn && ttsOn ? 'on' : ''}">
@@ -3702,7 +3702,7 @@ function openToolsSheet() {
                 <span style="color: var(--amber)">${iconSvg('Coins', 14)}</span>
                 <span>公池 / 锅底栏</span>
               </div>
-              <div class="text-xs mt-0.5" style="color: var(--ink-muted)">炸金花/彩头局：全员下锅底，赢家一键端走</div>
+              <div class="text-xs mt-0.5" style="color: var(--ink-muted)">比牌/趣味彩头局：全员下锅底，赢家一键端走</div>
             </div>
             <button id="btn-toggle-pot" type="button" role="switch" aria-checked="${Boolean(activeRoom.potEnabled)}" class="shrink-0">
               <span class="switch-track ${activeRoom.potEnabled ? 'on' : ''}">
@@ -4142,10 +4142,10 @@ function openSingleGiveSheet(fromId, toId, prefillVal = '') {
                   <span>⚡ 上次 ${savedLast} 分</span>
                 </button>
               ` : ''}
-              <button type="button" id="btn-cycle-tier" title="切换小分 / 中分 / 大分快捷筹码"
+              <button type="button" id="btn-cycle-tier" title="切换小分 / 中分 / 大分快捷分值"
                 class="btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
                 style="background: var(--surface-subtle); border-color: var(--border-soft); color: var(--ink-muted)">
-                <span>筹码：${curTier.label} ↻</span>
+                <span>分值：${curTier.label} ↻</span>
               </button>
               <button type="button" id="btn-toggle-gtags"
                 class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors"
