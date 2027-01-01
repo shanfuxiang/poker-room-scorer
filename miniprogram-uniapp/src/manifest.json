@@ -6,7 +6,7 @@
   "versionCode": "100",
   "transformPx": false,
   "mp-weixin": {
-    "appid": "touristappid",
+    "appid": "wx5a278f2d6c4dd70b",
     "setting": {
       "urlCheck": false,
       "es6": true,
