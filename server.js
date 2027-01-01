@@ -835,49 +835,103 @@ const TTS_TIMBRE_VOICES = {
   shaanxi: { voice: 'zh-CN-shaanxi-XiaoniNeural', rate: '+8%', pitch: '' },
   xiaoxiao: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+8%', pitch: '' }
 };
-// Mimics iPhone Safari speechSynthesis pack-specific speed & pitch shifts (quirky, crisp, expressive)
+// Mimics Apple iOS Safari "Eddy" (Eloquence quirky electronic male voice) with pack-specific formant/speed curves
+const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/bin/ffmpeg';
 const TTS_APPLE_PACK_VOICES = {
-  jianghu: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '+6Hz' },
-  roast: { voice: 'zh-CN-XiaoyiNeural', rate: '+15%', pitch: '+14Hz' },
-  drama: { voice: 'zh-CN-XiaoyiNeural', rate: '+13%', pitch: '+12Hz' },
-  hype: { voice: 'zh-CN-XiaoyiNeural', rate: '+6%', pitch: '-12Hz' },
-  classic: { voice: 'zh-CN-XiaoyiNeural', rate: '+10%', pitch: '' }
+  jianghu: {
+    voice: 'zh-CN-YunyangNeural',
+    rate: '+6%',
+    pitch: '',
+    ffmpegFilter: 'asetrate=24000*1.04,aresample=24000,atempo=1.04,aecho=0.88:0.8:7:0.32,equalizer=f=1150:t=q:w=2.2:g=5,equalizer=f=2400:t=q:w=2.5:g=4,highpass=f=140,lowpass=f=5200,volume=1.18'
+  },
+  roast: {
+    voice: 'zh-CN-YunyangNeural',
+    rate: '+8%',
+    pitch: '',
+    ffmpegFilter: 'asetrate=24000*1.11,aresample=24000,atempo=1.04,aecho=0.88:0.8:6:0.34,equalizer=f=1250:t=q:w=2.2:g=5.5,equalizer=f=2550:t=q:w=2.5:g=4.5,highpass=f=150,lowpass=f=5400,volume=1.18'
+  },
+  drama: {
+    voice: 'zh-CN-YunyangNeural',
+    rate: '+7%',
+    pitch: '',
+    ffmpegFilter: 'asetrate=24000*1.08,aresample=24000,atempo=1.04,aecho=0.88:0.8:7:0.34,equalizer=f=1200:t=q:w=2.2:g=5.5,equalizer=f=2450:t=q:w=2.5:g=4.5,highpass=f=140,lowpass=f=5300,volume=1.18'
+  },
+  hype: {
+    voice: 'zh-CN-YunyangNeural',
+    rate: '+4%',
+    pitch: '',
+    ffmpegFilter: 'asetrate=24000*0.92,aresample=24000,atempo=1.12,aecho=0.88:0.8:8:0.32,equalizer=f=1050:t=q:w=2.2:g=5,equalizer=f=2200:t=q:w=2.5:g=4,highpass=f=120,lowpass=f=5000,volume=1.22'
+  },
+  classic: {
+    voice: 'zh-CN-YunyangNeural',
+    rate: '+6%',
+    pitch: '',
+    ffmpegFilter: 'asetrate=24000*1.00,aresample=24000,atempo=1.08,aecho=0.9:0.8:7:0.28,equalizer=f=1150:t=q:w=2.2:g=4.5,equalizer=f=2400:t=q:w=2.5:g=3.5,highpass=f=140,lowpass=f=5200,volume=1.15'
+  }
 };
 const TTS_PREWARM_SAMPLES = [
-  { pack: 'jianghu', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
-  { pack: 'roast', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
-  { pack: 'drama', text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
-  { pack: 'hype', text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
-  { pack: 'classic', text: '简洁报分模式已开启，清爽播报每一笔得分。' }
+  { pack: 'jianghu', voice: 'apple', text: '哟呵！牌局开始，各位大佬手下留情，可别藏炸弹啊！' },
+  { pack: 'roast', voice: 'apple', text: '哎哟喂，就这水平还敢上桌？今天稳稳当慈善大使了！' },
+  { pack: 'drama', voice: 'apple', text: '家人们谁懂啊！今天这手气简直遥遥领先，汗流浃背了吧老弟！' },
+  { pack: 'hype', voice: 'apple', text: '全场目光聚焦！牌王发力，这一手直接引爆牌桌！' },
+  { pack: 'classic', voice: 'apple', text: '简洁报分模式已开启，清爽播报每一笔得分。' }
 ];
 const ttsAudioCache = new Map();
 const ttsInFlight = new Map();
+
+function applyFfmpegFilter(inFile, outFile, filterStr) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(FFMPEG_BIN)) return reject(new Error('ffmpeg_missing'));
+    execFile(
+      FFMPEG_BIN,
+      ['-y', '-i', inFile, '-af', filterStr, '-c:a', 'libmp3lame', '-ar', '24000', '-b:a', '64k', outFile],
+      { timeout: 5000, maxBuffer: 256 * 1024 },
+      (err) => {
+        if (err) return reject(err);
+        resolve();
+      }
+    );
+  });
+}
 
 function synthesizeEdgeTts(text, packCfg) {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(EDGE_TTS_BIN)) {
       return reject(new Error('edge_tts_missing'));
     }
-    const tmpFile = path.join(os.tmpdir(), `poker_tts_${crypto.randomBytes(6).toString('hex')}.mp3`);
+    const id = crypto.randomBytes(6).toString('hex');
+    const tmpFile = path.join(os.tmpdir(), `poker_tts_${id}.mp3`);
+    const fxFile = path.join(os.tmpdir(), `poker_tts_${id}_fx.mp3`);
+    const cleanup = () => {
+      fs.promises.unlink(tmpFile).catch(() => {});
+      fs.promises.unlink(fxFile).catch(() => {});
+    };
     const args = ['--voice', packCfg.voice, `--rate=${packCfg.rate}`];
     if (packCfg.pitch) args.push(`--pitch=${packCfg.pitch}`);
     args.push('--text', text, '--write-media', tmpFile);
-    execFile(EDGE_TTS_BIN, args, { timeout: 7500, maxBuffer: 256 * 1024 }, (err) => {
+    execFile(EDGE_TTS_BIN, args, { timeout: 7500, maxBuffer: 256 * 1024 }, async (err) => {
       if (err) {
-        fs.promises.unlink(tmpFile).catch(() => {});
+        cleanup();
         return reject(err);
       }
-      fs.promises
-        .readFile(tmpFile)
-        .then((buf) => {
-          fs.promises.unlink(tmpFile).catch(() => {});
-          if (!buf || buf.length < 200) return reject(new Error('edge_tts_empty'));
-          resolve(buf);
-        })
-        .catch((readErr) => {
-          fs.promises.unlink(tmpFile).catch(() => {});
-          reject(readErr);
-        });
+      try {
+        let finalFile = tmpFile;
+        if (packCfg.ffmpegFilter) {
+          try {
+            await applyFfmpegFilter(tmpFile, fxFile, packCfg.ffmpegFilter);
+            finalFile = fxFile;
+          } catch (fxErr) {
+            console.warn('TTS ffmpeg filter fallback:', fxErr.message);
+          }
+        }
+        const buf = await fs.promises.readFile(finalFile);
+        cleanup();
+        if (!buf || buf.length < 200) return reject(new Error('edge_tts_empty'));
+        resolve(buf);
+      } catch (readErr) {
+        cleanup();
+        reject(readErr);
+      }
     });
   });
 }
@@ -902,7 +956,7 @@ async function generateTtsAudio(raw, packId, spd, voiceOverride = '') {
   let keyPrefix;
   if (voiceOverride === 'apple') {
     cfg = TTS_APPLE_PACK_VOICES[packKey] || TTS_APPLE_PACK_VOICES.jianghu;
-    keyPrefix = `apple_${packKey}`;
+    keyPrefix = `apple_eddy_${packKey}`;
   } else if (TTS_TIMBRE_VOICES[voiceOverride]) {
     cfg = TTS_TIMBRE_VOICES[voiceOverride];
     keyPrefix = voiceOverride;
@@ -1740,7 +1794,7 @@ server.listen(PORT, HOST, () => {
     for (const item of TTS_PREWARM_SAMPLES) {
       if (shuttingDown) break;
       try {
-        await generateTtsAudio(item.text, item.pack, 5);
+        await generateTtsAudio(item.text, item.pack, 5, item.voice || '');
       } catch (_) {}
     }
   }, 2000).unref();

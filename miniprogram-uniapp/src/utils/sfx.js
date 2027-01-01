@@ -4,11 +4,11 @@ import { API_BASE } from '../config/env';
 const SOUND_KEY = 'poker_mp_sound_v1';
 const TTS_KEY = 'poker_mp_tts_v1';
 const PACK_KEY = 'poker_mp_voice_pack_v1';
-const TIMBRE_KEY = 'poker_mp_voice_timbre_v2';
+const TIMBRE_KEY = 'poker_mp_voice_timbre_v3';
 
 export const VOICE_TIMBRES = [
+  { id: 'apple', label: '🍎 苹果搞怪男声' },
   { id: 'auto', label: '🎭 随风格男声' },
-  { id: 'apple', label: '🍎 苹果同款腔' },
   { id: 'yunxi', label: '👨 阳光男·云希' },
   { id: 'yunjian', label: '🔥 热血男·云健' },
   { id: 'yunyang', label: '🎙️ 磁性男·云扬' },
@@ -223,7 +223,7 @@ export const ttsEnabled = ref(uni.getStorageSync(TTS_KEY) !== false);
 const savedPack = uni.getStorageSync(PACK_KEY);
 export const voicePackId = ref(VOICE_PACKS.some((p) => p.id === savedPack) ? savedPack : 'jianghu');
 const savedTimbre = uni.getStorageSync(TIMBRE_KEY);
-export const voiceTimbreId = ref(VOICE_TIMBRES.some((t) => t.id === savedTimbre) ? savedTimbre : 'auto');
+export const voiceTimbreId = ref(VOICE_TIMBRES.some((t) => t.id === savedTimbre) ? savedTimbre : 'apple');
 
 const sampleCursor = {};
 const lastPickByBucket = {};
@@ -342,7 +342,7 @@ export function speakText(text, spdOverride = null, packOverride = null, forcePl
   try {
     const ctx = uni.createInnerAudioContext();
     activeVoiceCtx = ctx;
-    ctx.src = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&pack=${encodeURIComponent(pack.id)}${timbre}&spd=${spd}&v=2`;
+    ctx.src = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&pack=${encodeURIComponent(pack.id)}${timbre}&spd=${spd}&v=3`;
     ctx.volume = 1;
     ctx.onEnded(() => {
       if (activeVoiceCtx === ctx) activeVoiceCtx = null;
