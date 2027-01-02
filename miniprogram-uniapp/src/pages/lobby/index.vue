@@ -203,13 +203,19 @@
         </view>
         <view v-if="!isVip" class="plan-card ad-free-card" @tap="unlockAllByVideo">
           <view>
-            <text class="plan-name">🎬 看激励视频免费解锁全特权</text>
+            <text class="plan-name">{{ liveRewardedAd ? '🎬 看激励视频免费解锁全特权' : '🎁 新上线限免 · 免费解锁全特权' }}</text>
             <text class="plan-desc">6 小时畅享全部语音包 + 霸屏特效 + 高清无水印战报</text>
           </view>
           <text class="plan-price free-tag">免费</text>
         </view>
         <text class="footnote">
-          {{ canCashPay ? (sqbLive ? '微信支付安全结算 · 支持随时看视频免费解锁体验' : '收钱吧商户凭证待绑定（当前点击可先体验模拟，也支持看视频免费解锁）') : '观看激励视频即可免费畅享全部高级特权' }}
+          {{
+            canCashPay
+              ? '微信支付安全结算 · 也支持免费解锁体验全套高级特权'
+              : liveRewardedAd
+                ? '观看激励视频即可免费畅享全部高级特权'
+                : '新版本上线限免期间，点击即可免费畅享全部高级特权'
+          }}
         </text>
       </view>
     </view>
@@ -231,7 +237,7 @@ import {
 import { THEMES, currentTheme, setTheme, applyNavTheme } from '../../utils/theme';
 import { authState, ensureLoggedIn, refreshMe, saveMyProfile, isVipActive } from '../../utils/auth';
 import { apiRequest, uploadLocalAvatarFile, chooseAndUploadAvatar } from '../../utils/api';
-import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock } from '../../utils/ads';
+import { shouldShowBanner, getBannerUnitId, hasLiveRewardedAd, requestFeatureUnlock } from '../../utils/ads';
 import { canShowCashPay, isShouqianbaLive, startUnifiedPay } from '../../utils/pay';
 import { playSfx } from '../../utils/sfx';
 
@@ -250,6 +256,7 @@ const visibleAvatars = computed(() => AVATAR_LIST.filter((a) => a.category === a
 const isVip = computed(() => isVipActive());
 const showBanner = computed(() => shouldShowBanner(null));
 const bannerUnitId = computed(() => getBannerUnitId());
+const liveRewardedAd = computed(() => hasLiveRewardedAd());
 const canCashPay = computed(() => canShowCashPay());
 const sqbLive = computed(() => isShouqianbaLive());
 

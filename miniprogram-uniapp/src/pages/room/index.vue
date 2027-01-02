@@ -60,11 +60,11 @@
     <!-- STATUS STRIPS -->
     <view class="strips-wrap" v-if="room">
       <view v-if="room.adFreeActive" class="sponsor-strip active">
-        <text>👑 本场由【{{ room.adFreeSponsorName || '土豪房主' }}】赞助全桌免广告</text>
+        <text>👑 本场由【{{ room.adFreeSponsorName || '房主' }}】开启全桌纯净免打扰</text>
       </view>
       <view v-else class="sponsor-strip" @tap="showAdFreeModal = true">
-        <text>✨ ¥1.9 单晚全桌免广告 · 全桌免打扰+金色霸屏</text>
-        <text class="sponsor-cta">赞助 ›</text>
+        <text>{{ canCashPay ? '✨ ¥1.9 单晚全桌免广告 · 全桌免打扰+金色霸屏' : '✨ 免费开启本场全桌纯净模式 · 触发金色霸屏荣誉' }}</text>
+        <text class="sponsor-cta">{{ canCashPay ? '赞助 ›' : '开启 ›' }}</text>
       </view>
 
       <view v-if="pendingCount > 0" class="warn-strip" @tap="retryPendingOutbox">
@@ -360,7 +360,7 @@
                 </view>
               </view>
               <view class="vq-more-row" @tap="showAllQuickTaunts = !showAllQuickTaunts">
-                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }} · v1.4.0</text>
+                <text>{{ showAllQuickTaunts ? '收起至常用 6 句 ▴' : `展开全部 ${QUICK_TAUNTS.length} 句原型嘴炮 ▾` }} · v1.4.1</text>
               </view>
             </view>
 
@@ -1023,12 +1023,12 @@
       <view class="modal-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="modal-head">
-          <text class="modal-title">👑 全桌免广告赞助卡</text>
+          <text class="modal-title">{{ canCashPay ? '👑 全桌免广告赞助卡' : '👑 全桌纯净模式' }}</text>
           <text class="modal-close" @tap="showAdFreeModal = false">✕</text>
         </view>
         <view class="adfree-hero">
           <text class="adfree-price">
-            {{ isVip ? 'VIP 免费赞助' : canCashPay ? PRICING.roomAdFreePrice : '免费赞助' }}
+            {{ isVip ? 'VIP 免费开启' : canCashPay ? PRICING.roomAdFreePrice : '限免免费' }}
           </text>
           <text class="adfree-desc">
             {{
@@ -1036,30 +1036,30 @@
                 ? '您是尊贵 VIP，可直接免费为全桌开启 12 小时免广告 + 金色霸屏荣誉'
                 : canCashPay
                   ? PRICING.roomAdFreeDesc
-                  : `观看一段激励视频即可为全桌免费开启 ${adRewardHours} 小时免广告 + 金色霸屏荣誉`
+                  : liveRewardedAd
+                    ? `观看一段激励视频即可为全桌免费开启 ${adRewardHours} 小时免广告 + 金色霸屏荣誉`
+                    : `新版本上线限免福利，点击即可为全桌免费开启 ${adRewardHours} 小时纯净免打扰 + 金色荣誉横幅`
             }}
           </text>
         </view>
         <button v-if="isVip" class="btn-gold" @tap="activateRoomAdFree">
-          👑 使用 VIP 特权立即赞助全桌（12小时）
+          👑 使用 VIP 特权立即开启（12小时）
         </button>
         <template v-else>
           <button v-if="canCashPay" class="btn-gold" @tap="activateRoomAdFree">
             {{ sqbLive ? `💰 ${PRICING.roomAdFreePrice} 微信支付赞助全桌（12小时）` : `✨ ${PRICING.roomAdFreePrice} 立即赞助全桌（12小时）` }}
           </button>
           <button class="btn-soft-brand-full ad-video-btn" @tap="sponsorRoomByVideo">
-            🎬 看激励视频免费赞助全桌（{{ adRewardHours }}小时）
+            {{ liveRewardedAd ? `🎬 看激励视频免费赞助全桌（${adRewardHours}小时）` : `🎁 立即免费开启全桌纯净模式（${adRewardHours}小时）` }}
           </button>
         </template>
         <text class="footnote">
           {{
             isVip
-              ? 'VIP 无限次免费赞助好友房间全桌免广告'
+              ? 'VIP 无限次免费开启好友房间全桌纯净免打扰'
               : canCashPay
-                ? sqbLive
-                  ? '支持微信支付直接赞助 12 小时，或看视频免费赞助 3 小时'
-                  : '收钱吧凭证待绑定（当前可先体验模拟，或点下方看视频免费赞助）'
-                : '看完视频立即生效，全桌自动触发金色赞助横幅与霸屏播报'
+                ? '支持微信支付直接赞助 12 小时，或免费开启 3 小时纯净模式'
+                : '开启后立即生效，全桌自动触发金色荣誉横幅与播报'
           }}
         </text>
       </view>
@@ -1188,7 +1188,13 @@ import {
   uploadLocalAvatarFile
 } from '../../utils/api';
 import { RoomSocket } from '../../utils/ws';
-import { shouldShowBanner, getBannerUnitId, requestFeatureUnlock, requestRoomAdFreeByVideo } from '../../utils/ads';
+import {
+  shouldShowBanner,
+  getBannerUnitId,
+  hasLiveRewardedAd,
+  requestFeatureUnlock,
+  requestRoomAdFreeByVideo
+} from '../../utils/ads';
 import { canShowCashPay, isShouqianbaLive, startUnifiedPay } from '../../utils/pay';
 
 const CHART_COLORS = [
@@ -1259,6 +1265,7 @@ const isVip = computed(() => isVipActive());
 const takeoverUnlocked = computed(() => hasFeatureUnlock('takeover', room.value));
 const showBanner = computed(() => shouldShowBanner(room.value));
 const bannerUnitId = computed(() => getBannerUnitId());
+const liveRewardedAd = computed(() => hasLiveRewardedAd());
 const canCashPay = computed(() => canShowCashPay());
 const sqbLive = computed(() => isShouqianbaLive());
 const adRewardHours = computed(() => Number(authState.monetization?.adRewardRoomHours) || 3);

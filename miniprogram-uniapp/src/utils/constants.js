@@ -81,7 +81,7 @@ export function pickRandomAvatar(cur = '') {
 
 export const SEAT_PRESETS = [
   { count: 2, label: '2人', sub: '单挑' },
-  { count: 3, label: '3人', sub: '斗地主' },
+  { count: 3, label: '3人', sub: '三人局' },
   { count: 4, label: '4人', sub: '经典桌' },
   { count: 5, label: '5人', sub: '围坐' },
   { count: 6, label: '6人', sub: '大桌' },
